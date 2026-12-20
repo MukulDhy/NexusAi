@@ -92,6 +92,14 @@ class Settings(BaseSettings):
     auth_rate_limit_per_minute: int = 20
     run_worker_in_process: bool = True
 
+    # --- Observability ---
+    # Prometheus endpoint GET /metrics. Off by default (404). When on, send `Authorization: Bearer <metrics_token>`
+    # (if a token is set) or sign in as a platform administrator.
+    metrics_enabled: bool = False
+    metrics_token: str = ""
+    # Recent server log lines kept in memory for the platform-admin Logs tab.
+    log_buffer_size: int = Field(default=2000, ge=100, le=50000)
+
     @field_validator("secret_key")
     @classmethod
     def _secret_len(cls, v: str) -> str:

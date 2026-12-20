@@ -19,6 +19,7 @@ from app.ai.gateway import GatewayError, RunContext, get_gateway
 from app.ai.orchestrator import Orchestrator, build_scope
 from app.db import session_scope
 from app.features import ensure_enabled
+from app.observability import current_request_id
 from app.models import Membership, Organization, Report, Run, utcnow
 from app.services import jobs
 from app.services.audit import audit
@@ -62,7 +63,7 @@ def generate_report(ctx: jobs.JobContext) -> dict:
         role = db.scalar(select(Membership.role).where(Membership.org_id == rep.org_id,
                                                        Membership.user_id == rep.created_by)) or "viewer"
         scope = build_scope(db, org, rep.created_by, role, ctx.payload.get("source_ids"))
-        run = Run(org_id=rep.org_id, user_id=rep.created_by, kind="report")
+        run = Run(org_id=rep.org_id, user_id=rep.created_by, kind="report", request_id=current_request_id())
         db.add(run)
         db.flush()
         run_id, prompt, ai, owner_id = run.id, rep.prompt, (org.settings or {}).get("ai", {}), rep.created_by

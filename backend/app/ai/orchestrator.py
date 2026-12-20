@@ -136,13 +136,15 @@ class Orchestrator:
             self.steps.append(existing)
         self.emit({"type": "step", **{k: v for k, v in existing.items() if not k.startswith("_")}})
 
-    def _record_tool(self, tool: str, label: str, inp: dict, out: dict, status: str, ms: int, error: str | None = None):
+    def _record_tool(self, tool: str, label: str, inp: dict, out: dict, status: str, ms: int, error: str | None = None,
+                     error_code: str | None = None, retries: int = 0):
         if not self.ctx.run_id:
             return
         try:
             with session_scope() as db:
                 db.add(ToolCall(org_id=self.scope.org_id, run_id=self.ctx.run_id, tool=tool, label=label[:200],
-                                input=inp, output=out, status=status, error=error, duration_ms=ms))
+                                input=inp, output=out, status=status, error=error, duration_ms=ms,
+                                error_code=error_code, retries=retries))
         except Exception:
             log.exception("failed to record tool call")
 
@@ -274,18 +276,21 @@ class Orchestrator:
                 raise
             except GatewayError as e:
                 out = SQLOutcome(id=tid, question=t.question, connection_id=t.connection_id or "", connection_name=conn_name,
-                                 status="error", error=str(e))
+                                 status="error", error=str(e), error_code="model_error")
             except Exception:
                 log.exception("sql task failed")
                 out = SQLOutcome(id=tid, question=t.question, connection_id=t.connection_id or "", connection_name=conn_name,
-                                 status="error", error="The analysis step failed unexpectedly.")
+                                 status="error", error="The analysis step failed unexpectedly.", error_code="internal_error")
             self.sql.append(out)
             ms = int((time.perf_counter() - start) * 1000)
             self.step(tid, label, "done" if out.status == "ok" else "failed",
                       f"{out.row_count} rows" if out.status == "ok" else out.error[:200])
             self._record_tool("sql", label, {"question": t.question, "connection_id": t.connection_id},
-                              {"sql": out.sql, "row_count": out.row_count, "attempts": out.attempts, "status": out.status},
-                              out.status, ms, out.error or None)
+                              {"sql": out.sql, "row_count": out.row_count, "attempts": out.attempts, "status": out.status,
+                               "policy_rejections": out.policy_rejections},
+                              out.status, ms, out.error or None,
+                              error_code=(out.error_code or "unknown_error") if out.status != "ok" else None,
+                              retries=max(0, out.attempts - 1))
             self.emit({"type": "artifact", "kind": "sql", "data": out.to_payload()})
         elif kind == "docs":
             label = f"Checking documents: {t.question[:80]}"
@@ -313,7 +318,8 @@ class Orchestrator:
                 self.step(tid, label, "failed", "search provider error")
                 status = "error"
             self._record_tool("web", label, {"query": t.question}, {"urls": [w.url for w in self.web]}, status,
-                              int((time.perf_counter() - start) * 1000))
+                              int((time.perf_counter() - start) * 1000),
+                              error_code="search_error" if status == "error" else None)
 
     def _corrective_retrieve(self, question: str) -> tuple[list[Hit], str]:
         """Retrieve -> grade relevance -> (rewrite & retry once) -> keep only relevant."""

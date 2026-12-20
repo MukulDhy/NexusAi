@@ -10,8 +10,8 @@ from sqlalchemy import text
 
 from app.api.errors import install_error_handlers
 from app.api.routers import (
-    admin, ai_keys, approvals, audit_logs, auth, automations, billing, chat, connections, dashboards, documents, features,
-    jobs, notifications, orgs, reports,
+    admin, ai_keys, approvals, audit_logs, auth, automations, billing, chat, connections, dashboards, diagnostics, documents,
+    features, jobs, notifications, orgs, reports,
 )
 from app.config import get_settings
 from app.db import get_engine
@@ -24,7 +24,7 @@ log = logging.getLogger("nexus")
 async def lifespan(_: FastAPI):
     settings = get_settings()
     if settings.env != "test":
-        configure_logging()
+        configure_logging(buffer_size=settings.log_buffer_size)
     worker = None
     if settings.run_worker_in_process and settings.env != "test":
         from app.services.jobs import start_background_worker
@@ -73,8 +73,9 @@ def create_app() -> FastAPI:
         return {"status": "ready"}
 
     for r in (auth, orgs, connections, documents, chat, dashboards, reports, jobs, approvals, automations,
-              billing, audit_logs, admin, notifications, ai_keys, features):
+              billing, audit_logs, admin, diagnostics, notifications, ai_keys, features):
         app.include_router(r.router)
+    app.include_router(diagnostics.root_router)
     return app
 
 
