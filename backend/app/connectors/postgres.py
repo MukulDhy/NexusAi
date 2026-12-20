@@ -43,9 +43,29 @@ class PostgresConfig:
 
 class PostgresConnector:
     kind = "postgres"
+    dialect = "postgres"
+    query_language = "sql"
 
     def __init__(self, cfg: PostgresConfig):
         self.cfg = cfg
+
+    @property
+    def default_schema(self) -> str:
+        return "public" if "public" in self.cfg.schemas or not self.cfg.schemas else self.cfg.schemas[0]
+
+    def list_schemas(self) -> list[dict]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """SELECT n.nspname, count(c.oid) FILTER (WHERE c.relkind IN ('r','v','m','p'))
+                   FROM pg_namespace n LEFT JOIN pg_class c ON c.relnamespace = n.oid
+                   WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                     AND n.nspname NOT LIKE 'pg_temp_%%' AND n.nspname NOT LIKE 'pg_toast_temp_%%'
+                     AND has_schema_privilege(n.oid, 'USAGE')
+                   GROUP BY n.nspname ORDER BY n.nspname"""
+            )
+            rows = cur.fetchall()
+            conn.rollback()
+        return [{"name": n, "table_count": int(c)} for n, c in rows]
 
     def _connect(self, timeout_s: int = 8) -> psycopg.Connection:
         try:

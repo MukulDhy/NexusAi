@@ -44,19 +44,57 @@ class QueryResult:
         }
 
 
-SUPPORTED_KINDS = {"postgres": "PostgreSQL"}
+# Connector registry. "fields" lists the optional config fields that apply to each kind;
+# "schema_label" is what a "schema" is called there (MySQL/MongoDB: databases).
+KINDS: dict[str, dict] = {
+    "postgres": {"label": "PostgreSQL", "default_port": 5432, "query_language": "sql", "dialect": "postgres",
+                 "schema_label": "Schemas", "fields": ["sslmode"]},
+    "mysql": {"label": "MySQL / MariaDB", "default_port": 3306, "query_language": "sql", "dialect": "mysql",
+              "schema_label": "Databases", "fields": ["tls"]},
+    "mssql": {"label": "Microsoft SQL Server", "default_port": 1433, "query_language": "sql", "dialect": "tsql",
+              "schema_label": "Schemas", "fields": ["trust_server_certificate"]},
+    "mongodb": {"label": "MongoDB", "default_port": 27017, "query_language": "mongo", "dialect": None,
+                "schema_label": "Databases", "fields": ["tls", "auth_source", "srv"]},
+}
+SUPPORTED_KINDS = {k: v["label"] for k, v in KINDS.items()}
+
+
+def default_schemas(kind: str, cfg: dict) -> list[str]:
+    if kind == "postgres":
+        return ["public"]
+    if kind == "mssql":
+        return ["dbo"]
+    return [cfg.get("database")] if cfg.get("database") else []
+
+
+def kind_info(kind: str) -> dict:
+    return KINDS.get(kind) or {}
 
 
 def build_connector(conn: Connection):
     """Instantiate a connector with decrypted credentials. Never log the result."""
+    cfg = dict(conn.config or {})
+    secret = decrypt_secret(conn.secret_encrypted) if conn.secret_encrypted else {}
+    cfg["password"] = secret.get("password", "")
+    cfg["schemas"] = list(cfg.get("schemas") or default_schemas(conn.kind, cfg))
     if conn.kind == "postgres":
         from app.connectors.postgres import PostgresConfig, PostgresConnector
 
-        cfg = conn.config or {}
-        secret = decrypt_secret(conn.secret_encrypted)
         return PostgresConnector(PostgresConfig(
             host=cfg.get("host", ""), port=int(cfg.get("port", 5432)), database=cfg.get("database", ""),
-            username=cfg.get("username", ""), password=secret.get("password", ""),
-            sslmode=cfg.get("sslmode", "prefer"), schemas=tuple(cfg.get("schemas") or ["public"]),
+            username=cfg.get("username", ""), password=cfg["password"],
+            sslmode=cfg.get("sslmode", "prefer"), schemas=tuple(cfg["schemas"]),
         ))
+    if conn.kind == "mysql":
+        from app.connectors.mysql import MySQLConnector
+
+        return MySQLConnector(cfg)
+    if conn.kind == "mssql":
+        from app.connectors.mssql import MSSQLConnector
+
+        return MSSQLConnector(cfg)
+    if conn.kind == "mongodb":
+        from app.connectors.mongodb import MongoConnector
+
+        return MongoConnector(cfg)
     raise ConnectorError(f"Unsupported data source type: {conn.kind}")

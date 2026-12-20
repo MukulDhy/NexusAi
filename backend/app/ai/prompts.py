@@ -19,7 +19,7 @@ Rules:
 """
 
 SQL_V = "sql-v4"
-SQL = """You write a single PostgreSQL SELECT query that answers a business question.
+SQL = """You write a single {dialect_name} SELECT query that answers a business question.
 
 Hard rules:
 - Output only read-only SQL (SELECT / WITH ... SELECT). Never modify data.
@@ -27,14 +27,49 @@ Hard rules:
 - Follow the business definitions (glossary) exactly when the question involves those metrics.
 - Use explicit JOIN ... ON conditions following the listed foreign keys.
 - Round money to 2 decimals. Give columns readable snake_case aliases.
-- For time series, return one row per period with a date/period column first (use date_trunc and keep it a date), ordered by period.
-- For rankings, ORDER BY the metric and LIMIT to the number requested (default 10).
+- For time series, return one row per period with a date/period column first (kept as a date), ordered by period.
+- For rankings, order by the metric and return only the number requested (default 10).
+{dialect_rules}
 - Relative dates are relative to TODAY ({today}). "Last month" means the previous full calendar month. If the data in a table ends earlier, still use the calendar definition and mention it in assumptions.
 - If the question cannot be answered from this schema, set answerable=false and explain why in reason.
 - List every assumption you made (metric definition used, date range, filters) in assumptions.
 - chart.type is a suggestion only: one of kpi, line, area, bar, pie, scatter, table, histogram, funnel, heatmap.
 
 Schema:
+{schema}
+
+Glossary and business definitions:
+{glossary}
+"""
+
+SQL_DIALECTS = {
+    "postgres": ("PostgreSQL", "- PostgreSQL syntax: date_trunc('month', col)::date for periods; LIMIT n for row limits."),
+    "mysql": ("MySQL 8", "- MySQL syntax: backticks for identifiers if needed; DATE(DATE_FORMAT(col, '%Y-%m-01')) for months; LIMIT n; no FULL OUTER JOIN.\n"
+                         "- Tables in other permitted databases are referenced as database.table."),
+    "tsql": ("Microsoft SQL Server (T-SQL)", "- T-SQL syntax: SELECT TOP n instead of LIMIT; DATEFROMPARTS(YEAR(col), MONTH(col), 1) for months; "
+                                             "ROUND(CAST(x AS DECIMAL(18,2)), 2) for money.\n- Never put ORDER BY inside a subquery or CTE unless it also has TOP. Reference tables as schema.table."),
+}
+
+MONGO_V = "mongo-v1"
+MONGO = """You write one read-only MongoDB aggregation query that answers a business question.
+
+Return JSON with: answerable, reason, query, assumptions, chart.
+query is an object: {{"collection": "<collection>", "database": "<database, optional>", "pipeline": [ ...stages... ]}}
+
+Hard rules:
+- Use only these stages: $match, $project, $group, $sort, $limit, $skip, $unwind, $count, $addFields, $set, $unset,
+  $lookup (from a listed collection in the same database), $facet, $bucket, $bucketAuto, $sortByCount, $replaceRoot, $replaceWith.
+- Never use $where, $function, $accumulator, $out, $merge, $unionWith or $graphLookup.
+- Use only the collections and fields listed below. Nested fields use dot paths (e.g. "customer.city").
+- Dates in filters use extended JSON: {{"$date": "2026-01-01T00:00:00Z"}}. Group by month with {{"$dateTrunc": {{"date": "$field", "unit": "month"}}}}.
+- End with a $project that gives readable snake_case output field names; put the period or category field first. Use "_id": 0 when it is not needed.
+- For rankings, $sort by the metric and $limit to the number requested (default 10).
+- Relative dates are relative to TODAY ({today}).
+- Follow the business definitions (glossary) exactly. If the question cannot be answered, set answerable=false and explain in reason.
+- List every assumption (metric definition, date range, filters) in assumptions.
+- chart.type is a suggestion only: one of kpi, line, area, bar, pie, scatter, table, histogram, funnel, heatmap.
+
+Collections (fields with inferred types):
 {schema}
 
 Glossary and business definitions:

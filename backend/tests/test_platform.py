@@ -128,3 +128,19 @@ def test_plan_change_is_idempotent_and_quota_applies(owner_with_org):
     assert dup["duplicate"] is True
     b = owner.get("/v1/billing").json()
     assert b["plan"] == "team" and len([h for h in b["history"] if h["kind"] == "plan_changed"]) == 1
+
+
+def test_connection_kinds_and_client_chosen_schemas(owner_with_org):
+    owner = owner_with_org(demo=True)
+    kinds = {k["kind"]: k for k in owner.get("/v1/connections/kinds").json()}
+    assert set(kinds) == {"postgres", "mysql", "mssql", "mongodb"}
+    assert kinds["mongodb"]["query_language"] == "mongo" and kinds["mssql"]["dialect"] == "tsql"
+    conn = owner.get("/v1/connections").json()[0]
+    assert conn["schemas"] == ["public"] and conn["query_language"] == "sql"
+    avail = owner.get(f"/v1/connections/{conn['id']}/available-schemas").json()
+    assert "public" in {s["name"] for s in avail["schemas"]} and avail["selected"] == ["public"]
+    # Schema choice is allowed on the demo source (connection settings are not); it re-discovers immediately.
+    owner.patch(f"/v1/connections/{conn['id']}", 422, json={"schemas": []})
+    owner.patch(f"/v1/connections/{conn['id']}", 422, json={"schemas": ["no_such_schema"]})
+    updated = owner.patch(f"/v1/connections/{conn['id']}", json={"schemas": ["public"]}).json()
+    assert updated["schemas"] == ["public"] and updated["table_count"] > 0

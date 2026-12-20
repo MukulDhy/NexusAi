@@ -25,13 +25,22 @@ FORBIDDEN_NODES = (
 )
 
 # Functions that can read files, sleep, leak server state, open connections, or mutate.
-FORBIDDEN_FUNCTION_PREFIXES = ("pg_", "lo_", "dblink", "file_", "xp_", "sys_")
+FORBIDDEN_FUNCTION_PREFIXES = ("pg_", "lo_", "dblink", "file_", "xp_", "sys_", "sp_", "open")
 FORBIDDEN_FUNCTIONS = {
     "set_config", "current_setting", "query_to_xml", "query_to_json", "table_to_xml",
     "cursor_to_xml", "database_to_xml", "schema_to_xml", "txid_current", "nextval", "setval",
     "currval", "lastval", "version", "inet_server_addr", "inet_client_addr", "current_user",
     "session_user", "user", "load_file", "sleep", "benchmark", "copy",
+    # MySQL
+    "get_lock", "release_lock", "is_free_lock", "is_used_lock", "master_pos_wait", "source_pos_wait",
+    "system_user", "database", "schema", "connection_id", "uuid_short",
+    # SQL Server
+    "openrowset", "opendatasource", "openquery", "openxml", "suser_name", "suser_sname", "user_name",
+    "host_name", "db_name", "serverproperty", "databasepropertyex", "has_perms_by_name",
 }
+
+# sqlglot dialect names per connector query dialect
+DIALECTS = {"postgres": "postgres", "mysql": "mysql", "tsql": "tsql"}
 
 
 class SQLPolicyError(Exception):
@@ -75,13 +84,16 @@ def _func_name(node: exp.Expression) -> str:
     return (node.sql_name() or "").lower()
 
 
-def validate_sql(sql: str, schema_map: dict, *, max_rows: int, default_schema: str = "public") -> ValidatedQuery:
+def validate_sql(sql: str, schema_map: dict, *, max_rows: int, default_schema: str = "public",
+                 dialect: str = "postgres") -> ValidatedQuery:
+    if dialect not in DIALECTS:
+        raise SQLPolicyError(f"Unsupported SQL dialect: {dialect}")
     if not sql or not sql.strip():
         raise SQLPolicyError("The query is empty.")
     if len(sql) > 20000:
         raise SQLPolicyError("The query is too long.")
     try:
-        statements = [s for s in sqlglot.parse(sql, dialect="postgres") if s is not None]
+        statements = [s for s in sqlglot.parse(sql, dialect=dialect) if s is not None]
     except ParseError as e:
         raise SQLPolicyError(f"The query could not be parsed: {str(e).splitlines()[0][:200]}") from None
     if len(statements) != 1:
@@ -113,6 +125,8 @@ def validate_sql(sql: str, schema_map: dict, *, max_rows: int, default_schema: s
             continue
         if table.catalog:
             raise SQLPolicyError("Cross-database references are not allowed.")
+        if isinstance(table.this, exp.Func):
+            raise SQLPolicyError("Table functions are not allowed.")
         key = (db or default_schema, name)
         if key not in allowed_tables:
             raise SQLPolicyError(f"Table '{table.sql()}' does not exist or is not permitted for this data source.")
@@ -122,7 +136,7 @@ def validate_sql(sql: str, schema_map: dict, *, max_rows: int, default_schema: s
     # so a restricted column is indistinguishable from a missing one.
     try:
         qualified = qualify(
-            tree.copy(), schema=schema_map, dialect="postgres", db=default_schema,
+            tree.copy(), schema=schema_map, dialect=dialect, db=default_schema,
             validate_qualify_columns=True, quote_identifiers=True,
         )
     except OptimizeError as e:
@@ -130,6 +144,17 @@ def validate_sql(sql: str, schema_map: dict, *, max_rows: int, default_schema: s
 
     # Execute the *qualified* tree: SELECT * is expanded to permitted columns only, so a
     # restricted column can never be returned through a star.
-    inner = qualified.sql(dialect="postgres")
-    limited = f"SELECT * FROM ({inner}) AS nexus_q LIMIT {int(max_rows) + 1}"
+    inner = qualified.sql(dialect=dialect)
+    cap = int(max_rows) + 1
+    if dialect == "tsql":
+        # T-SQL forbids ORDER BY inside derived tables, so cap the top-level SELECT with TOP
+        # instead of wrapping. Set operations are capped by the connector's bounded fetch.
+        if isinstance(qualified, exp.Select):
+            current = qualified.args.get("limit")
+            n = current.expression if current is not None else None
+            if not (isinstance(n, exp.Literal) and not n.is_string and int(n.this) <= cap):
+                qualified = qualified.limit(cap)
+        limited = qualified.sql(dialect="tsql")
+    else:
+        limited = f"SELECT * FROM ({inner}) AS nexus_q LIMIT {cap}"
     return ValidatedQuery(sql=limited, original=inner, tables=sorted(set(referenced)), limit=max_rows)

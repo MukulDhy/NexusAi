@@ -4,6 +4,7 @@ bounded repair. Never fabricates results: on failure it returns a structured err
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 import time
 import uuid
@@ -18,7 +19,8 @@ from app.ai.charts import build_chart
 from app.ai.gateway import Gateway, RunContext
 from app.config import get_settings
 from app.connectors.base import ConnectorError, build_connector
-from app.connectors.sql_safety import SQLPolicyError, allowed_schema_map, validate_sql
+from app.connectors.policy import validate_for
+from app.connectors.sql_safety import SQLPolicyError, allowed_schema_map
 from app.models import Connection, SemanticNote
 from app.services.connections import latest_snapshot
 
@@ -31,6 +33,14 @@ class SQLDraft(BaseModel):
     answerable: bool = True
     reason: str = ""
     sql: str = ""
+    assumptions: list[str] = Field(default_factory=list)
+    chart: ChartHint = Field(default_factory=ChartHint)
+
+
+class MongoDraft(BaseModel):
+    answerable: bool = True
+    reason: str = ""
+    query: dict = Field(default_factory=dict)
     assumptions: list[str] = Field(default_factory=list)
     chart: ChartHint = Field(default_factory=ChartHint)
 
@@ -145,27 +155,36 @@ def run_sql_task(
         SemanticNote.org_id == conn.org_id,
         or_(SemanticNote.connection_id == conn.id, SemanticNote.connection_id.is_(None)))).all()
     tables = select_tables(question, snap.schema["tables"], notes)
-    system = prompts.SQL.format(
-        today=dt.date.today().isoformat(), schema=render_schema(tables, schema_map, notes),
-        glossary=render_glossary(notes),
-    )
+    connector = build_connector(conn)
+    mongo = connector.query_language == "mongo"
+    if mongo:
+        system = prompts.MONGO.format(today=dt.date.today().isoformat(), schema=render_schema(tables, schema_map, notes),
+                                      glossary=render_glossary(notes))
+        draft_model, prompt_version = MongoDraft, prompts.MONGO_V
+    else:
+        dialect_name, dialect_rules = prompts.SQL_DIALECTS[connector.dialect]
+        system = prompts.SQL.format(
+            today=dt.date.today().isoformat(), schema=render_schema(tables, schema_map, notes),
+            glossary=render_glossary(notes), dialect_name=dialect_name, dialect_rules=dialect_rules,
+        )
+        draft_model, prompt_version = SQLDraft, prompts.SQL_V
     msgs = []
     for h in (history or [])[-4:]:
         msgs.append(h)
     msgs.append({"role": "user", "content": f"Question: {question}"})
     max_attempts = 1 + s.sql_repair_attempts
-    connector = build_connector(conn)
-    draft: SQLDraft | None = None
+    draft = None
     for attempt in range(1, max_attempts + 1):
         ctx.check_cancel()
         out.attempts = attempt
-        draft = gw.structured(ctx, "sql", system, msgs, SQLDraft, prompt_version=prompts.SQL_V)
+        draft = gw.structured(ctx, "sql", system, msgs, draft_model, prompt_version=prompt_version)
         if not draft.answerable:
             out.status, out.error, out.assumptions = "unanswerable", draft.reason or "The data source cannot answer this.", draft.assumptions
             return out
-        out.sql, out.assumptions = draft.sql.strip().rstrip(";"), draft.assumptions
+        out.sql = json.dumps(draft.query) if mongo else draft.sql.strip().rstrip(";")
+        out.assumptions = draft.assumptions
         try:
-            vq = validate_sql(out.sql, schema_map, max_rows=s.sql_max_rows)
+            vq = validate_for(conn, out.sql, snap.schema["tables"], max_rows=s.sql_max_rows)
             out.sql, out.tables = vq.original, vq.tables
             res = connector.execute(vq.sql, max_rows=s.sql_max_rows, timeout_ms=s.sql_statement_timeout_ms)
         except SQLPolicyError as e:
@@ -196,8 +215,7 @@ def execute_saved_sql(conn: Connection, db: Session, sql: str) -> dict:
     snap = latest_snapshot(db, conn.id)
     if not snap:
         raise ConnectorError("The data source has no schema yet.")
-    schema_map = allowed_schema_map(snap.schema["tables"], conn.allowed)
-    vq = validate_sql(sql, schema_map, max_rows=s.sql_max_rows)
+    vq = validate_for(conn, sql, snap.schema["tables"], max_rows=s.sql_max_rows)
     t0 = time.perf_counter()
     res = build_connector(conn).execute(vq.sql, max_rows=s.sql_max_rows, timeout_ms=s.sql_statement_timeout_ms)
     d = res.to_dict()

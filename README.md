@@ -77,6 +77,7 @@ Model-quality evaluations, such as NL→SQL accuracy against gold queries, retri
 - Set `NEXUS_ENV=production`, a strong `NEXUS_SECRET_KEY`, and `NEXUS_COOKIE_SECURE=true`. Serve over HTTPS. The API refuses to start in production without these.
 - Run the API with `NEXUS_RUN_WORKER_IN_PROCESS=false` and one or more `python -m app.worker` processes. The queue uses `SKIP LOCKED`, so workers scale horizontally.
 - Back up PostgreSQL, including the audit log, and the document storage volume (`NEXUS_STORAGE_DIR`).
+- Supported sources: PostgreSQL, MySQL/MariaDB, Microsoft SQL Server and MongoDB. When connecting, the client picks which schemas (or, for MySQL and MongoDB, databases) are included. Only those are discovered, shown to the model, and queryable. The choice can be changed later under Source → Access.
 - Connect customer databases with a dedicated read-only role. NexusAI enforces read-only access itself (SQL validation, then a READ ONLY transaction with a statement timeout), but defense in depth matters.
 - Keep `NEXUS_SECRET_KEY` stable. Rotating it makes the stored data-source passwords undecryptable, and each connection must then be re-entered.
 
@@ -92,7 +93,7 @@ Model-quality evaluations, such as NL→SQL accuracy against gold queries, retri
 backend/   FastAPI app (app/), Alembic migrations, tests
   app/api/          routers, auth & tenancy dependencies, error contract
   app/ai/           model gateway, orchestrator, SQL agent, retrieval, analytics, research, charts, prompts
-  app/connectors/   PostgreSQL connector and SQL safety policy
+  app/connectors/   PostgreSQL, MySQL/MariaDB, SQL Server and MongoDB connectors; SQL and Mongo safety policies
   app/ingestion/    parsers and chunker
   app/services/     jobs, documents, chat, reports, dashboards, automations, approvals, audit, plans, mail
   app/evals/        versioned evaluation datasets and runner

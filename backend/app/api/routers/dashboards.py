@@ -12,6 +12,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 
+from app.connectors.base import kind_info
 from app.ai.charts import CHART_TYPES, build_chart, retype_chart
 from app.ai.gateway import GatewayError, RunContext, get_gateway
 from app.ai.sql_agent import execute_saved_sql, run_sql_task
@@ -99,18 +100,43 @@ def dash_out(d: Dashboard, t: Tenant, full: bool = False) -> dict:
     return out
 
 
-def _apply_date_range(sql: str, date_col: str, rng: dict) -> str:
+def _apply_date_range(sql: str, date_col: str, rng: dict, kind: str = "postgres") -> str:
+    """Narrow a saved widget query to the dashboard's date range, in the source's own query language.
+
+    Dates are parsed with date.fromisoformat before use, so only well-formed literals reach the query;
+    the result still goes through the full read-only policy validation afterwards.
+    """
     if not date_col or not rng or not (rng.get("start") or rng.get("end")):
         return sql
-    col = '"' + date_col.replace('"', "") + '"'
-    conds = []
     import datetime as dt
+    import json
 
-    for key, op in (("start", ">="), ("end", "<=")):
-        if rng.get(key):
-            dt.date.fromisoformat(rng[key])  # validates format; prevents injection
-            conds.append(f"{col} {op} DATE '{rng[key]}'")
-    return f"SELECT * FROM ({sql}) AS w WHERE {' AND '.join(conds)}"
+    import sqlglot
+    from sqlglot import exp
+
+    bounds = [(op, dt.date.fromisoformat(rng[key]).isoformat()) for key, op in (("start", "gte"), ("end", "lte")) if rng.get(key)]
+    info = kind_info(kind)
+    if info.get("query_language") == "mongo":
+        q = json.loads(sql)
+        field = "$" + date_col.lstrip("$")
+        conds = [{f"${op}": [{"$toDate": field}, {"$toDate": d}]} for op, d in bounds]
+        q["pipeline"] = list(q.get("pipeline") or []) + [{"$match": {"$expr": {"$and": conds}}}]
+        return json.dumps(q)
+    dialect = info.get("dialect") or "postgres"
+    inner = sqlglot.parse_one(sql, read=dialect)
+    order = inner.args.get("order") if isinstance(inner, exp.Select) else None
+    if dialect == "tsql" and order is not None and not inner.args.get("limit"):
+        # SQL Server only accepts ORDER BY in a derived table together with TOP.
+        inner = inner.copy().limit(100000)
+    col = exp.column(date_col.replace('"', "").replace("`", "").replace("]", ""), table="w")
+    cmp = {"gte": exp.GTE, "lte": exp.LTE}
+    where = exp.and_(*[cmp[op](this=col.copy(), expression=exp.cast(exp.Literal.string(d), "DATE")) for op, d in bounds])
+    outer = exp.select("*").from_(exp.Subquery(this=inner, alias=exp.TableAlias(this=exp.to_identifier("w")))).where(where)
+    if dialect == "tsql" and order is not None:
+        keep = [o.copy() for o in order.expressions if isinstance(o.this, exp.Column) and not o.this.table]
+        if keep:
+            outer = outer.order_by(*keep)
+    return outer.sql(dialect=dialect)
 
 
 def _refresh_widget(db, t: Tenant, d: Dashboard, w: Widget) -> None:
@@ -122,7 +148,7 @@ def _refresh_widget(db, t: Tenant, d: Dashboard, w: Widget) -> None:
         w.last_result = {"error": "You don't have access to this widget's data source."}
         return
     try:
-        res = execute_saved_sql(conn, db, _apply_date_range(w.sql, w.date_column, d.date_range))
+        res = execute_saved_sql(conn, db, _apply_date_range(w.sql, w.date_column, d.date_range, conn.kind))
         res["rows"] = res["rows"][:1000]
         chart = build_chart(res["columns"], res["rows"], (w.chart or {}).get("type"), w.title)
         w.chart = {k: v for k, v in chart.items() if k != "data"}

@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
 from app.api.errors import AppError, Conflict, NotFound
-from app.connectors.base import SUPPORTED_KINDS, ConnectorError, build_connector
+from app.connectors.base import KINDS, SUPPORTED_KINDS, ConnectorError, build_connector, default_schemas, kind_info
 from app.connectors.sql_safety import SQLPolicyError
 from app.ai.sql_agent import execute_saved_sql
 from app.models import Connection, SchemaSnapshot, SemanticNote, utcnow
@@ -30,23 +30,28 @@ class Strict(BaseModel):
 class ConnConfig(Strict):
     host: str = Field(min_length=1, max_length=255)
     port: int = Field(default=5432, ge=1, le=65535)
-    database: str = Field(min_length=1, max_length=128)
-    username: str = Field(min_length=1, max_length=128)
+    database: str = Field(default="", max_length=128)
+    username: str = Field(default="", max_length=128)
     password: str = Field(default="", max_length=512)
-    sslmode: Literal["disable", "prefer", "require", "verify-ca", "verify-full"] = "prefer"
-    schemas: list[str] = Field(default_factory=lambda: ["public"], max_length=20)
+    sslmode: Literal["disable", "prefer", "require", "verify-ca", "verify-full"] = "prefer"  # PostgreSQL
+    # Schemas (PostgreSQL, SQL Server) or databases (MySQL, MongoDB) the client chooses to include.
+    schemas: list[str] = Field(default_factory=list, max_length=50)
+    tls: bool = False  # MySQL, MongoDB
+    trust_server_certificate: bool = False  # SQL Server
+    auth_source: str = Field(default="admin", max_length=128)  # MongoDB
+    srv: bool = False  # MongoDB Atlas style DNS seed list (mongodb+srv)
 
 
 class ConnCreate(Strict):
     name: str = Field(min_length=2, max_length=120)
-    kind: Literal["postgres"] = "postgres"
+    kind: Literal["postgres", "mysql", "mssql", "mongodb"] = "postgres"
     description: str = Field(default="", max_length=2000)
     config: ConnConfig
     access_roles: list[Literal["analyst", "viewer"]] = Field(default_factory=lambda: ["analyst", "viewer"])
 
 
 class ConnTest(Strict):
-    kind: Literal["postgres"] = "postgres"
+    kind: Literal["postgres", "mysql", "mssql", "mongodb"] = "postgres"
     config: ConnConfig
 
 
@@ -57,6 +62,7 @@ class ConnUpdate(Strict):
     access_roles: list[Literal["analyst", "viewer"]] | None = None
     allowed: dict | None = None  # {"tables": {"public.orders": ["*"]}}
     config: ConnConfig | None = None
+    schemas: list[str] | None = Field(default=None, max_length=50)
 
 
 class NoteIn(Strict):
@@ -79,6 +85,9 @@ def conn_out(c: Connection, snap: SchemaSnapshot | None = None) -> dict:
         "last_checked_at": c.last_checked_at.isoformat() if c.last_checked_at else None,
         "last_synced_at": c.last_synced_at.isoformat() if c.last_synced_at else None,
         "access_roles": c.access_roles, "allowed": c.allowed or {}, "is_demo": c.is_demo,
+        "query_language": kind_info(c.kind).get("query_language", "sql"), "dialect": kind_info(c.kind).get("dialect"),
+        "schema_label": kind_info(c.kind).get("schema_label", "Schemas"),
+        "schemas": (c.config or {}).get("schemas") or default_schemas(c.kind, c.config or {}),
         "schema_version": snap.version if snap else None,
         "table_count": len(snap.schema.get("tables", [])) if snap else 0,
         "created_at": c.created_at.isoformat(),
@@ -104,13 +113,36 @@ def list_connections(db: DB, t: Tenant):
 
 @router.get("/kinds")
 def kinds(t: Tenant):
-    return [{"kind": k, "label": v} for k, v in SUPPORTED_KINDS.items()]
+    return [{"kind": k, **v, "default_schemas": default_schemas(k, {})} for k, v in KINDS.items()]
+
+
+def _config_dict(kind: str, cfg: ConnConfig) -> dict:
+    """Stored config: no password; required fields checked per kind; schemas defaulted."""
+    d = cfg.model_dump(exclude={"password"})
+    if kind != "mongodb" and not d["username"]:
+        raise AppError("Username is required.", code="invalid_input", status=422)
+    if kind in ("postgres", "mysql", "mongodb") and not d["database"]:
+        raise AppError("Database name is required.", code="invalid_input", status=422)
+    d["schemas"] = [x.strip() for x in d["schemas"] if x and x.strip()] or default_schemas(kind, d)
+    return d
+
+
+def _temp_connection(kind: str, cfg: ConnConfig) -> Connection:
+    return Connection(kind=kind, config=_config_dict(kind, cfg), secret_encrypted=encrypt_secret({"password": cfg.password}))
+
+
+@router.post("/schemas")
+def discover_schemas(body: ConnTest, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+    """List the schemas (or databases) available on an unsaved connection, so the client can choose."""
+    try:
+        return {"schemas": build_connector(_temp_connection(body.kind, body.config)).list_schemas()}
+    except ConnectorError as e:
+        raise AppError(str(e), code="connection_failed", status=400)
 
 
 @router.post("/test")
 def test_connection(body: ConnTest, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
-    temp = Connection(kind=body.kind, config=body.config.model_dump(exclude={"password"}),
-                      secret_encrypted=encrypt_secret({"password": body.config.password}))
+    temp = _temp_connection(body.kind, body.config)
     try:
         return build_connector(temp).test()
     except ConnectorError as e:
@@ -123,7 +155,7 @@ def create_connection(body: ConnCreate, db: DB, t: TenantContext = require(Perm.
     if db.scalar(select(Connection.id).where(Connection.org_id == t.org_id, Connection.name == body.name)):
         raise Conflict("A data source with this name already exists.")
     c = Connection(org_id=t.org_id, name=body.name, kind=body.kind, description=body.description,
-                   config=body.config.model_dump(exclude={"password"}),
+                   config=_config_dict(body.kind, body.config),
                    secret_encrypted=encrypt_secret({"password": body.config.password}),
                    access_roles=body.access_roles, created_by=t.user_id)
     try:
@@ -167,13 +199,31 @@ def update_connection(conn_id: uuid.UUID, body: ConnUpdate, db: DB, t: TenantCon
             raise AppError("allowed.tables must map 'schema.table' to a list of columns or ['*'].", code="invalid_input", status=422)
         c.allowed = {"tables": tables}
     if body.config is not None:
-        c.config = body.config.model_dump(exclude={"password"})
+        c.config = _config_dict(c.kind, body.config)
         if body.config.password:
             c.secret_encrypted = encrypt_secret({"password": body.config.password})
         try:
             build_connector(c).test()
         except ConnectorError as e:
             raise AppError(f"Connection test failed: {e}", code="connection_failed", status=400)
+    if body.schemas is not None or body.config is not None:
+        if body.schemas is not None:
+            chosen = [x.strip() for x in body.schemas if x and x.strip()]
+            if not chosen:
+                raise AppError("Choose at least one schema to include.", code="invalid_input", status=422)
+            try:
+                available = {s["name"] for s in build_connector(c).list_schemas()}
+            except ConnectorError as e:
+                raise AppError(str(e), code="connection_failed", status=400)
+            missing = [x for x in chosen if x not in available]
+            if missing:
+                raise AppError(f"Not found or not accessible on this server: {', '.join(missing)}.",
+                               code="invalid_input", status=422)
+            c.config = {**(c.config or {}), "schemas": chosen}
+        try:
+            sync_schema(db, c)
+        except ConnectorError as e:
+            raise AppError(f"Schema discovery failed: {e}", code="connection_failed", status=400)
     audit(db, "connection.updated", **t.audit_kwargs(), resource_type="connection", resource_id=c.id,
           details={"fields": sorted(k for k in data if k != "config") + (["config"] if body.config else [])})
     return conn_out(c, latest_snapshot(db, c.id))
@@ -185,6 +235,16 @@ def delete_connection(conn_id: uuid.UUID, db: DB, t: TenantContext = require(Per
     audit(db, "connection.deleted", **t.audit_kwargs(), resource_type="connection", resource_id=c.id, details={"name": c.name})
     db.delete(c)
     return {"ok": True}
+
+
+@router.get("/{conn_id}/available-schemas")
+def available_schemas(conn_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+    c = get_owned(db, Connection, conn_id, t)
+    try:
+        found = build_connector(c).list_schemas()
+    except ConnectorError as e:
+        raise AppError(str(e), code="connection_failed", status=400)
+    return {"schemas": found, "selected": (c.config or {}).get("schemas") or default_schemas(c.kind, c.config or {})}
 
 
 @router.post("/{conn_id}/check")

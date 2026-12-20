@@ -36,7 +36,7 @@ It is one deployable backend, a modular monolith ([ADR 001](decisions/001.md)). 
 | Error contract | `app/api/errors.py` | `{code, message, request_id, retryable, details}`; no stack traces or internals leak |
 | Model gateway | `app/ai/gateway.py` | Provider adapters, fast/smart routing, structured JSON output validated by Pydantic (one repair retry), fallback on transient errors, per-run call budget, cost metering |
 | Orchestrator | `app/ai/orchestrator.py` | Plans and executes an investigation, then synthesizes and verifies the answer (§4.2) |
-| SQL agent | `app/ai/sql_agent.py`, `app/connectors/sql_safety.py` | Schema selection, NL→SQL, policy validation, bounded repair, execution |
+| SQL agent | `app/ai/sql_agent.py`, `app/connectors/policy.py`, `sql_safety.py`, `mongo_safety.py` | Schema selection, NL→SQL (PostgreSQL, MySQL, T-SQL) or NL→Mongo pipeline, policy validation, bounded repair, execution |
 | Retrieval | `app/ai/retrieval.py`, `app/ai/embeddings.py`, `app/ingestion/*` | Parsing, chunking, embeddings, hybrid search with ACL filtering |
 | Analytics & charts | `app/ai/analytics.py`, `app/ai/charts.py` | Deterministic statistics (describe, trend/anomaly, linear forecast with interval) and chart specs built from real rows |
 | Research | `app/ai/research.py` | Search adapters, SSRF-safe page fetching, untrusted-content handling |

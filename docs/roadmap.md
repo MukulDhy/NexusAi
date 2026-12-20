@@ -27,7 +27,9 @@ This page tracks the phased plan, what is implemented and verified, and what is 
 
 ## Known limitations
 
-- **Connectors:** PostgreSQL only. MySQL, SQL Server, Snowflake, BigQuery and others need new connector adapters and SQL dialect policies.
+- **Connectors:** PostgreSQL, MySQL/MariaDB, SQL Server and MongoDB. Snowflake, BigQuery and others need new connector adapters (see ADR 007).
+- **SQL Server read-only enforcement:** SQL Server has no read-only transaction mode. NexusAI validates every query (single SELECT, function deny-list, allow-lists), runs it in a transaction that is always rolled back, and warns at connection time if the login can modify data. A login with only `db_datareader` is strongly recommended.
+- **MongoDB:** queries are aggregation pipelines over one collection (with `$lookup` to permitted collections). Fields are inferred from a sample of the 200 newest documents per collection, one level of nesting deep, so rare fields may be missed. Arrays and sub-documents are returned as JSON text.
 - **Embeddings:** the default `hash` embedder is offline lexical feature hashing. Hybrid search works, but semantic recall is weaker than with a neural embedder. Configure `openai:` or `compat:` embeddings for better quality, then re-index.
 - **Forecasting:** linear trend with an 80% prediction interval only. No seasonality.
 - **Dashboard layout:** widgets are moved and resized with buttons on a 12-column grid. There is no drag and drop.
