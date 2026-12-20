@@ -6,14 +6,14 @@
 - Citations are checked. References to evidence that doesn't exist are removed, and numbers that don't appear in any evidence are flagged.
 - Statistics (summary, trend, anomaly detection, linear forecast with an 80% interval) are computed by code, not by the model.
 - Follow-up questions keep context. You can pin specific sources, edit a question, regenerate, or cancel a run.
-- If a question needs data you haven't added, it tells you what to add. Read-only questions are never refused as "out of scope".
+- If a question needs data you haven't added, it tells you what to add. Read-only questions are never refused as "out of scope"; only destructive or secret-seeking requests are refused.
 - Destructive or secret-seeking requests (delete, drop, passwords, API keys) are refused.
 
 ## Connect data sources
 - **PostgreSQL, MySQL/MariaDB, SQL Server, MongoDB**, including cloud databases (for example Atlas `mongodb+srv`).
 - A step-by-step wizard tests the connection, lists the schemas (or databases) and lets **you choose which are included**. Only those are shown to the AI and queryable. You can change the choice later under Source → Access.
 - The schema is discovered automatically and versioned, with a diff when it changes.
-- Per-source access: choose which roles may use a source, and allow-list tables and columns.
+- Per-source access: choose which roles may use a source, and allow-list tables and columns. Shared dashboards respect this per viewer.
 - A business glossary (metrics, tables, columns) teaches the AI your terminology.
 - Passwords are encrypted at rest and never returned.
 
@@ -35,27 +35,34 @@
 ## Reports
 - Generate a structured report with an executive summary, sections, charts and citations.
 - Export to Markdown, HTML or DOCX.
-- Emailing a report requires approval.
+- Emailing a report requires approval. The approved version is the one sent: if the report changes first, the send is refused.
 
 ## Automations
 - Scheduled reports and metric alerts on a cron schedule (minimum interval 1 hour, evaluated in UTC).
-- Each occurrence runs exactly once. Activating an automation requires approval.
+- Each occurrence runs exactly once. Activating an automation requires approval. Editing it while it waits withdraws the request.
 
 ## Approvals
 - Pending external actions show their destination, details and risks, and expire automatically.
 - Only owners and admins decide. Rejected, expired or cancelled approvals never run.
 
+## Admin console and feature switches
+- Platform admins and workspace owners/admins choose which features are active. Switched-off features disappear from the app and return `feature_disabled` from the API.
+- Two levels: **platform** (a config file plus overrides in the console, applies to every workspace) and **workspace**. A feature is active only when both allow it.
+- 19 switches cover chat, documents, web research, dashboards, reports, exports, automations, approvals, evaluations, data connections (and each database engine), demo data, audit log viewer, team invitations, billing and personal AI keys. See [chapter 8](08-admin-console-and-feature-switches.md).
+
 ## Personal AI keys
 - Each user adds Claude, OpenAI, Gemini, OpenRouter or Ollama keys under **Settings → AI keys**.
 - "Check key & load models" validates the key and lists available models. Pick a fast model and a smart model.
 - A key belongs only to the user who added it and is used for their requests in any workspace.
+- Custom Ollama addresses must be http(s) and can't point at link-local (cloud metadata) addresses. Operators can turn custom addresses off.
 - Optional server-wide fallback model through `.env`.
 
 ## Team and administration
 - Roles: owner, admin, analyst, viewer. Invite members by email link and manage roles.
 - Workspaces: a user can belong to several, and the active one is chosen per session.
 - **Monitoring:** runs and traces (tool calls, model calls, latency, cost), jobs, usage, health and process metrics.
-- **Audit log:** append-only, hash-chained, with a verify endpoint. Exports include executed SQL.
+- **Audit log:** append-only, hash-chained, with a verify endpoint. Exports include executed SQL and are safe to open in a spreadsheet.
+- **Jobs:** background work (indexing, reports, evaluations). Admins see all jobs, other members see their own.
 - **Billing:** Free, Team and Business plans with quotas and a monthly AI budget. Plan changes are recorded, but no payment processor is connected.
 - **Evaluations:** versioned test suites for SQL accuracy, retrieval, cited answers and routing.
 - **Notifications** and a **dev mailbox** for emails in development.

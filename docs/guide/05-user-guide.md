@@ -1,8 +1,8 @@
 # 5. User guide
 
 ## First run
-1. **Create an account** and verify your email (in development, open Settings → Dev mailbox).
-2. The **setup wizard** has five steps: **Workspace → Your AI key → Connect data → Upload policies → Start asking**. You can skip steps and finish them later.
+1. Open the landing page and choose **Get started free**. **Create an account** and verify your email (in development, open Settings → Dev mailbox). After you sign in you go straight to the app, or back to the page you were trying to reach.
+2. The **setup wizard** has five steps: **Workspace → Your AI key → Connect data → Upload policies → Start asking**. You can skip steps and finish them later. Steps for features an administrator has switched off don't appear.
 3. Tick **Include demo data** to try the product immediately.
 
 ## Connect a database
@@ -14,7 +14,7 @@
 6. Add glossary notes ("active customer = ordered in the last 90 days") so answers follow your definitions.
 
 ## Upload documents
-**Documents → Upload.** Wait for the status to become *indexed*. Use *Replace* for a new version. Set which roles may see each file.
+**Documents → Upload** (owners and admins). Wait for the status to become *indexed*. Use *Replace* for a new version. Set which roles may see each file.
 
 ## Ask questions
 - Open **Chat** and type a question. Pin sources if you want to limit where it looks.
@@ -41,14 +41,20 @@
 | Prove nothing was tampered with | Audit → Verify |
 | Set the workspace AI budget and web research | Settings → AI & research |
 | Add or change your AI key | Settings → AI keys |
+| Switch features on or off for the workspace | Admin console |
+| Switch features for every workspace (platform admins) | Admin console → Platform features |
+| See all background jobs (admins) | Jobs |
 | Test AI quality | Monitoring → Evaluations |
+
+## Choose which features are active
+Owners and admins open **Admin console** in the sidebar. Each feature has a toggle. A switched-off feature disappears for everyone in the workspace, and its data is kept. Platform admins also get a **Platform features** tab that applies to every workspace. See [chapter 8](08-admin-console-and-feature-switches.md).
 
 ## Roles
 | Role | Can do |
 |---|---|
 | Viewer | View shared content |
-| Analyst | Ask questions, build dashboards and reports, upload documents |
-| Admin | Everything above, plus manage sources, team, approvals, automations and settings |
-| Owner | Everything, plus workspace and billing management |
+| Analyst | Ask questions, use web research, build dashboards and reports, see their own jobs |
+| Admin | Everything above, plus manage sources, documents, team, approvals, automations, AI settings, the audit log and feature switches |
+| Owner | Everything, plus workspace and billing management, and deciding their own approval requests |
 
 Admins can assign only roles below admin. Each workspace must keep at least one owner.

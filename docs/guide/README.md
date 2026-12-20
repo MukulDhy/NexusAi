@@ -7,8 +7,10 @@ Everything about the software in one place: what it is, what it can do, how to i
 | [01-overview.md](01-overview.md) | What NexusAI is, who it is for, and the technology behind it |
 | [02-features.md](02-features.md) | Everything the software can do, area by area |
 | [03-setup.md](03-setup.md) | Installing and running it (local, Docker, production), plus troubleshooting |
-| [04-configuration.md](04-configuration.md) | Every setting, AI keys and supported databases |
+| [04-configuration.md](04-configuration.md) | Every setting with its default, AI keys and supported databases |
 | [05-user-guide.md](05-user-guide.md) | Step-by-step usage: first run, connecting data, asking questions, administration |
-| [06-security-and-limits.md](06-security-and-limits.md) | Security controls, roles, plans, and known limitations |
+| [06-security-and-limits.md](06-security-and-limits.md) | Security controls, plans, and known limitations |
+| [07-api-reference.md](07-api-reference.md) | Every HTTP endpoint with its permission and feature switch |
+| [08-admin-console-and-feature-switches.md](08-admin-console-and-feature-switches.md) | Turning features on and off for the platform or a workspace, the config file and every switch |
 
 Deeper engineering material: [architecture](../architecture.md), [roadmap](../roadmap.md), [decision records](../decisions/).

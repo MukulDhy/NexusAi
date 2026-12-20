@@ -24,7 +24,7 @@ cd frontend
 npm install
 npm run dev                                                  # http://localhost:5173
 ```
-Open http://localhost:5173 and create an account. Then create a workspace and tick **Include demo data**.
+Open http://localhost:5173. The landing page has **Get started free**. Create an account, and the setup wizard walks you through creating a workspace (tick **Include demo data**), adding your AI key, connecting data and uploading documents.
 
 Verification and invitation emails aren't actually sent in development. Read them under **Settings → Dev mailbox** or in the API log.
 
@@ -34,7 +34,7 @@ cp .env.example .env        # optional: add settings
 docker compose --profile full up -d --build
 # open http://localhost:8080
 ```
-The API container applies migrations and seeds the demo data on first start. The worker runs as its own container.
+The API container applies migrations and seeds the demo data on first start. The worker runs as its own container. The API image does not include `backend/config/features.json`, so every feature starts on. To apply a features file, mount it and set `NEXUS_FEATURES_FILE` ([chapter 8](08-admin-console-and-feature-switches.md)).
 
 ## Add your AI key
 Without a key, search and dashboards still work, but there are no AI answers. Open **Settings → AI keys** and add a Claude, OpenAI, Gemini, OpenRouter or Ollama key. Details are in [04-configuration.md](04-configuration.md).
@@ -43,10 +43,10 @@ Without a key, search and dashboards still work, but there are no AI answers. Op
 1. Sign in, open the demo workspace, and ask: *"Why did Electronics revenue fall in Q3 2026?"*
 2. Run the tests:
 ```bash
-cd backend && ../.venv/Scripts/python -m pytest tests -q     # needs the db container
+cd backend && ../.venv/Scripts/python -m pytest tests -q     # needs the db container; 120 passed, 3 skipped
 cd frontend && npm run typecheck && npm run build
 ```
-Tests use a deterministic fake model, so they need no key and no network.
+Tests use a deterministic fake model, so they need no key and no network. The 3 skipped tests are live-connector checks that run only when `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO` point at a real server.
 
 ## Production
 1. Set `NEXUS_ENV=production`, a strong `NEXUS_SECRET_KEY` (32+ chars), and `NEXUS_COOKIE_SECURE=true`. Serve over HTTPS. The API refuses to start in production without these.
@@ -56,6 +56,9 @@ Tests use a deterministic fake model, so they need no key and no network.
 5. Back up PostgreSQL (including the audit log) and the document storage volume (`NEXUS_STORAGE_DIR`).
 6. Keep `NEXUS_SECRET_KEY` stable. Changing it makes saved database passwords unreadable, and each connection must then be re-entered.
 7. Connect customer databases with a dedicated read-only login.
+8. Make at least one person a platform admin so they can use the platform feature switches: `UPDATE users SET is_platform_admin = true WHERE email = '...';` Decide which features to leave on ([chapter 8](08-admin-console-and-feature-switches.md)).
+9. If you run behind a reverse proxy, make sure the API sees real client addresses (the per-IP login limit depends on it), and don't expose port 8000 directly.
+10. Run migrations (`alembic upgrade head`) on every upgrade. There are four: initial schema, personal AI keys, evaluation runs per workspace, and platform settings.
 
 ## Troubleshooting
 | Problem | Fix |
@@ -67,4 +70,7 @@ Tests use a deterministic fake model, so they need no key and no network.
 | Free plan limit (1 connection) | Upgrade the plan under Billing. |
 | Database won't start | Check Docker is running and port 55432 is free. |
 | Emails don't arrive | In development they are only shown in Settings → Dev mailbox. |
+| "... is turned off by the platform administrator" (403 `feature_disabled`) | A feature switch is off. A workspace admin can check the Admin console. A platform admin can change platform switches. |
+| No Admin console in the sidebar | Only owners and admins see it. Platform features need `is_platform_admin`. |
+| Too many requests while signing in | The per-IP limit (`NEXUS_AUTH_RATE_LIMIT_PER_MINUTE`) was hit. Wait a minute. |
 | Stored passwords stopped working | `NEXUS_SECRET_KEY` changed. Re-enter the connection passwords. |
