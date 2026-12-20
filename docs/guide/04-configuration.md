@@ -95,6 +95,15 @@ Each workspace must also switch it on in Settings → AI & research, and the `re
 | `NEXUS_SQL_MAX_ROWS` | `5000` | Row cap on every query |
 | `NEXUS_SQL_REPAIR_ATTEMPTS` | `2` | Extra tries when the model's SQL fails (so up to 3 in total) |
 
+## Monitoring and logs
+| Variable | Default | Purpose |
+|---|---|---|
+| `NEXUS_METRICS_ENABLED` | `false` | Turns on the Prometheus endpoint `GET /metrics`. While off, it returns 404 |
+| `NEXUS_METRICS_TOKEN` | empty | Bearer token a scraper sends (`Authorization: Bearer <token>`). Without a token only a signed-in platform admin can read `/metrics`, and the Health tab warns about it. Use a long random value |
+| `NEXUS_LOG_BUFFER_SIZE` | `2000` | How many recent log lines the API process keeps in memory for the platform-admin **Logs** tab. 100 to 50000 |
+
+The log buffer is per process and is cleared on restart. A separately run worker has its own. See [chapter 10](10-monitoring-and-troubleshooting.md#log-buffer-caveats) for the details and a Prometheus example.
+
 ## Demo database
 The demo workspace connects to a synthetic database created by `python -m app.demo.seed_demo_db`.
 

@@ -24,10 +24,10 @@ NexusAI connects over the network with the details you enter. It has no connecti
 |---|---|---|---|---|
 | Host | yes | yes | yes | yes (no `mongodb://` prefix, no port for SRV) |
 | Port | 5432 | 3306 | 1433 | 27017 (ignored for SRV) |
-| Database | yes | optional | yes | optional |
-| Username / password | yes | yes | yes | yes |
+| Database | yes | yes (the form requires one; you can include more databases in the next step) | yes | optional ("Default database") |
+| Username / password | yes | yes | yes | optional, but needed for any database with authentication |
 | Encryption option | SSL mode | Use TLS | Trust server certificate | Use TLS (always on for SRV) |
-| Other | | | | Auth database (default `admin`), SRV toggle |
+| Other | | | | Auth database (default `admin`), **Atlas / SRV connection** toggle |
 
 The default port fills in when you pick the type.
 
@@ -44,6 +44,90 @@ Turn it on for any database reached over the internet. Most hosted MySQL and all
 
 ### Trust server certificate (SQL Server)
 Turn it on when the server uses a self-signed certificate (common for local, Docker and some hosted instances). Leave it off if the server has a certificate from a trusted authority.
+
+## Connection string cheat sheet
+NexusAI has no box for a connection string. Each part of a URL goes into its own field of the form (**Sources → Add source**). The URLs below are examples with made-up names, shown only to explain where each part goes. Replace them with your own values.
+
+General shape: `scheme://USER:PASSWORD@HOST:PORT/DATABASE?options`
+
+### PostgreSQL
+Example: `postgresql://nexus_ro:s3cret@db.example.com:5432/shop?sslmode=require`
+
+| Part of the URL | Form field | Value |
+|---|---|---|
+| `nexus_ro` | Username | `nexus_ro` |
+| `s3cret` | Password | `s3cret` (type it as-is, do not URL-encode) |
+| `db.example.com` | Host | `db.example.com` |
+| `5432` | Port | `5432` (filled in automatically) |
+| `shop` | Database | `shop` |
+| `sslmode=require` | SSL mode | `require` (the list has `disable`, `prefer`, `require`, `verify-ca`, `verify-full`) |
+
+Then choose the **schemas** in the next step (for example `public`).
+
+### MySQL / MariaDB
+Example: `mysql://nexus_ro:s3cret@mysql.example.com:3306/shop`
+
+| Part of the URL | Form field | Value |
+|---|---|---|
+| `nexus_ro` / `s3cret` | Username / Password | as written |
+| `mysql.example.com` | Host | `mysql.example.com` |
+| `3306` | Port | `3306` |
+| `shop` | Database | `shop` |
+| (`ssl-mode=REQUIRED` or similar option) | Use TLS | On for anything reached over the internet |
+
+Then choose the **databases** in the next step. In MySQL a database is what other systems call a schema.
+
+### SQL Server
+Example: `sqlserver://nexus_ro:Str0ng!pass@sql.example.com:1433;database=shop;encrypt=true`
+
+| Part | Form field | Value |
+|---|---|---|
+| `nexus_ro` / `Str0ng!pass` | Username / Password | as written |
+| `sql.example.com` | Host | `sql.example.com` |
+| `1433` | Port | `1433` |
+| `database=shop` | Database | `shop` |
+| `TrustServerCertificate=true` (if your string has it) | Trust server certificate | On only for a self-signed certificate |
+
+Then choose the **schemas** (for example `dbo`). For Azure-style hosts the username can need the `user@server` form.
+
+### MongoDB (local or self-hosted, no SRV)
+Example: `mongodb://nexus_ro:s3cret@localhost:27017/shop?authSource=admin`
+
+| Part of the URL | Form field | Value |
+|---|---|---|
+| `nexus_ro` / `s3cret` | Username / Password | as written |
+| `localhost` | Host | `localhost` (no `mongodb://` prefix) |
+| `27017` | Port | `27017` |
+| `shop` | Default database | `shop` (optional) |
+| `authSource=admin` | Auth database | `admin`, or the database where the user was created |
+| `tls=true` | Use TLS | On if the server requires it |
+| | Atlas / SRV connection | Off |
+
+### MongoDB Atlas (`mongodb+srv`)
+Example: `mongodb+srv://nexus_ro:s3cret@cluster0.ab1cd.mongodb.net/shop?retryWrites=true`
+
+| Part of the URL | Form field | Value |
+|---|---|---|
+| `mongodb+srv://` | Atlas / SRV connection | **On**. The field then reads "Cluster host (SRV)", the port is ignored and TLS is always used |
+| `cluster0.ab1cd.mongodb.net` | Cluster host (SRV) | exactly the host, without `mongodb+srv://` or a path |
+| `nexus_ro` / `s3cret` | Username / Password | as written |
+| `shop` | Default database | `shop` (optional) |
+| (not in the string) | Auth database | `admin` |
+| `retryWrites=true` and similar options | | Not needed. Leave them out |
+
+Also allow the NexusAI server's IP address under **Network Access** in Atlas.
+
+### Generic hosted examples
+These show the pattern that managed services use. The host names are invented. They are examples, not tested connections: NexusAI has been tested only against local Docker databases (see [Cloud SQL, RDS, Azure SQL and similar](#cloud-sql-rds-azure-sql-and-similar)).
+
+| What your provider shows | Type | Host | Port | Other fields |
+|---|---|---|---|---|
+| `postgresql://app:pw@mydb.abc123.region.example-cloud.com:5432/postgres` | PostgreSQL | `mydb.abc123.region.example-cloud.com` | 5432 | SSL mode `require` |
+| `mysql://app:pw@mysql-1.example-cloud.com:3306/app` | MySQL / MariaDB | `mysql-1.example-cloud.com` | 3306 | Use TLS on |
+| `Server=tcp:sqlsrv.example-cloud.net,1433;Database=app;User ID=app;Password=pw;Encrypt=True` | SQL Server | `sqlsrv.example-cloud.net` | 1433 | Database `app`. Trust server certificate off unless self-signed |
+| `mongodb+srv://app:pw@cluster1.xyz12.example-cloud.com/app` | MongoDB | `cluster1.xyz12.example-cloud.com` | (ignored) | Atlas / SRV connection on, auth database `admin` |
+
+Special characters in a password go into the Password field as they are. If the provider's string shows `%40` for `@` or `%23` for `#`, type `@` or `#` in NexusAI.
 
 ## Local databases
 Use `localhost` as the host when the database runs on the same machine as the NexusAI **API server**.
@@ -77,11 +161,11 @@ Atlas gives you a string like `mongodb+srv://myuser:mypass@cluster0.ab1cd.mongod
 
 | Field | Value from the example |
 |---|---|
-| Host | `cluster0.ab1cd.mongodb.net` |
-| Use SRV (Atlas style) | On |
+| Cluster host (SRV) | `cluster0.ab1cd.mongodb.net` |
+| Atlas / SRV connection | On |
 | Username | `myuser` |
 | Password | `mypass` |
-| Database | `mydb` (or leave empty and choose databases in the next step) |
+| Default database | `mydb` (or leave empty and choose databases in the next step) |
 | Auth database | `admin` |
 
 Also add the NexusAI server's IP under Atlas **Network Access** and give the user at least the `read` role.

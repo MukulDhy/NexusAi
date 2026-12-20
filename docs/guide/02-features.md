@@ -60,9 +60,11 @@
 ## Team and administration
 - Roles: owner, admin, analyst, viewer. Invite members by email link and manage roles.
 - Workspaces: a user can belong to several, and the active one is chosen per session.
-- **Monitoring:** runs and traces (tool calls, model calls, latency, cost), jobs, usage, health and process metrics.
-- **Audit log:** append-only, hash-chained, with a verify endpoint. Exports include executed SQL and are safe to open in a spreadsheet.
-- **Jobs:** background work (indexing, reports, evaluations). Admins see all jobs, other members see their own.
+- **Monitoring:** one page with tabs: Overview (failure rate, p50/p95 latency, cost, tokens, trends, errors by code, SQL policy rejections, latency and cost by tool, intent, model and user, quota use, queue, approvals, documents, connection health, sign-in activity), Runs & traces (filters, a step-by-step timeline of tool and model calls, and a sanitised **debug bundle** to copy), Jobs (with attempt history and stale-lock warnings), Health (system checks with fix hints, and a recorded history of each data source's connection checks), Request lookup, Audit summary and Evaluations. Platform admins also get Logs and Platform. See [chapter 10](10-monitoring-and-troubleshooting.md).
+- **Request ids:** every error shows a **Reference**. Paste it into Monitoring → Request lookup to find the run, job and audit events it caused.
+- **Audit log:** append-only and hash-chained. Filter by text, action, actor, resource, outcome, dates, request id or sensitive actions, save filters, open an event to see what changed (before and after), view an activity summary, **verify** the chain (the result is remembered and shown as a badge), and export CSV or JSON. Exports include executed SQL and are safe to open in a spreadsheet.
+- **Jobs:** background work (indexing, reports, dashboards, automations, schema sync, evaluations). Admins see all jobs, other members see their own. A job shows its attempts, workers and errors, and is flagged when its lock is stale.
+- **Prometheus metrics (optional):** `GET /metrics`, off by default, protected by a token or a platform-admin session.
 - **Billing:** Free, Team and Business plans with quotas and a monthly AI budget. Plan changes are recorded, but no payment processor is connected.
 - **Evaluations:** versioned test suites for SQL accuracy, retrieval, cited answers and routing.
 - **Notifications** and a **dev mailbox** for emails in development.

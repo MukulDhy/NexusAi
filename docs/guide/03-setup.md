@@ -43,7 +43,7 @@ Without a key, search and dashboards still work, but there are no AI answers. Op
 1. Sign in, open the demo workspace, and ask: *"Why did Electronics revenue fall in Q3 2026?"*
 2. Run the tests:
 ```bash
-cd backend && ../.venv/Scripts/python -m pytest tests -q     # needs the db container; 120 passed, 3 skipped
+cd backend && ../.venv/Scripts/python -m pytest tests -q     # needs the db container; 136 passed, 3 skipped
 cd frontend && npm run typecheck && npm run build
 ```
 Tests use a deterministic fake model, so they need no key and no network. The 3 skipped tests are live-connector checks that run only when `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO` point at a real server.
@@ -58,7 +58,7 @@ Tests use a deterministic fake model, so they need no key and no network. The 3 
 7. Connect customer databases with a dedicated read-only login.
 8. Make at least one person a platform admin so they can use the platform feature switches: `UPDATE users SET is_platform_admin = true WHERE email = '...';` Decide which features to leave on ([chapter 8](08-admin-console-and-feature-switches.md)).
 9. If you run behind a reverse proxy, make sure the API sees real client addresses (the per-IP login limit depends on it), and don't expose port 8000 directly.
-10. Run migrations (`alembic upgrade head`) on every upgrade. There are four: initial schema, personal AI keys, evaluation runs per workspace, and platform settings.
+10. Run migrations (`alembic upgrade head`) on every upgrade. There are five: initial schema, personal AI keys, evaluation runs per workspace, platform settings, and observability (request ids, job history, connection health checks).
 
 ## Troubleshooting
 | Problem | Fix |
@@ -73,4 +73,6 @@ Tests use a deterministic fake model, so they need no key and no network. The 3 
 | "... is turned off by the platform administrator" (403 `feature_disabled`) | A feature switch is off. A workspace admin can check the Admin console. A platform admin can change platform switches. |
 | No Admin console in the sidebar | Only owners and admins see it. Platform features need `is_platform_admin`. |
 | Too many requests while signing in | The per-IP limit (`NEXUS_AUTH_RATE_LIMIT_PER_MINUTE`) was hit. Wait a minute. |
+| Something failed and you need to know why | Note the **Reference** in the error, then use Monitoring → Request lookup and Health. See [chapter 10](10-monitoring-and-troubleshooting.md) |
+| Jobs stay queued | No worker is running. Start `python -m app.worker` (or set `NEXUS_RUN_WORKER_IN_PROCESS=true`). Monitoring → Health shows worker status |
 | Stored passwords stopped working | `NEXUS_SECRET_KEY` changed. Re-enter the connection passwords. |
