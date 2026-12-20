@@ -89,6 +89,7 @@ Model-quality evaluations, such as NL→SQL accuracy against gold queries, retri
 
 ## Documentation
 
+- [docs/guide/](docs/guide/README.md): full guide: what NexusAI does, setup, configuration, user guide, security and limits
 - [docs/architecture.md](docs/architecture.md): architecture, components, data model, request flows, security model
 - [docs/roadmap.md](docs/roadmap.md): phased plan, acceptance status, known limitations and deferred work
 - [docs/decisions/](docs/decisions/): architecture decision records

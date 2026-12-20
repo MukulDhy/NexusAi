@@ -1,0 +1,64 @@
+# 2. What NexusAI can do
+
+## Ask your data and documents (Chat)
+- Ask in plain language. A planner splits the question into steps and picks the right tools: SQL (or Mongo pipeline), document search, web research, or a mix.
+- Answers stream live and show the steps taken, the SQL or pipeline that ran, charts, document citations and the assumptions made.
+- Citations are checked. References to evidence that doesn't exist are removed, and numbers that don't appear in any evidence are flagged.
+- Statistics (summary, trend, anomaly detection, linear forecast with an 80% interval) are computed by code, not by the model.
+- Follow-up questions keep context. You can pin specific sources, edit a question, regenerate, or cancel a run.
+- If a question needs data you haven't added, it tells you what to add. Read-only questions are never refused as "out of scope".
+- Destructive or secret-seeking requests (delete, drop, passwords, API keys) are refused.
+
+## Connect data sources
+- **PostgreSQL, MySQL/MariaDB, SQL Server, MongoDB**, including cloud databases (for example Atlas `mongodb+srv`).
+- A step-by-step wizard tests the connection, lists the schemas (or databases) and lets **you choose which are included**. Only those are shown to the AI and queryable. You can change the choice later under Source → Access.
+- The schema is discovered automatically and versioned, with a diff when it changes.
+- Per-source access: choose which roles may use a source, and allow-list tables and columns.
+- A business glossary (metrics, tables, columns) teaches the AI your terminology.
+- Passwords are encrypted at rest and never returned.
+
+## Documents (knowledge base)
+- Upload PDF, DOCX, Markdown, TXT, CSV and XLSX files, such as policies, contracts and reports.
+- Files are parsed, chunked, embedded and indexed in the background, with retry and cancel.
+- Hybrid search (vector plus full-text) with role-based access filtering. Weak results trigger one corrective re-search.
+- Replacing a document creates a new version. Older versions stay in history but are left out of search.
+
+## Web research (optional)
+- Uses Tavily, Brave or SearXNG, and must be switched on per workspace.
+- Only a short search query leaves your system. Fetched pages are treated as untrusted data and SSRF-protected.
+
+## Dashboards
+- Build dashboards from validated SQL widgets (KPI cards, line, area, bar, pie, scatter, funnel, heatmap, histogram).
+- A date range filter applies across widgets. Widgets can be moved and resized on a 12-column grid.
+- "Generate" lets the AI propose widgets and keeps only those whose SQL runs.
+
+## Reports
+- Generate a structured report with an executive summary, sections, charts and citations.
+- Export to Markdown, HTML or DOCX.
+- Emailing a report requires approval.
+
+## Automations
+- Scheduled reports and metric alerts on a cron schedule (minimum interval 1 hour, evaluated in UTC).
+- Each occurrence runs exactly once. Activating an automation requires approval.
+
+## Approvals
+- Pending external actions show their destination, details and risks, and expire automatically.
+- Only owners and admins decide. Rejected, expired or cancelled approvals never run.
+
+## Personal AI keys
+- Each user adds Claude, OpenAI, Gemini, OpenRouter or Ollama keys under **Settings → AI keys**.
+- "Check key & load models" validates the key and lists available models. Pick a fast model and a smart model.
+- A key belongs only to the user who added it and is used for their requests in any workspace.
+- Optional server-wide fallback model through `.env`.
+
+## Team and administration
+- Roles: owner, admin, analyst, viewer. Invite members by email link and manage roles.
+- Workspaces: a user can belong to several, and the active one is chosen per session.
+- **Monitoring:** runs and traces (tool calls, model calls, latency, cost), jobs, usage, health and process metrics.
+- **Audit log:** append-only, hash-chained, with a verify endpoint. Exports include executed SQL.
+- **Billing:** Free, Team and Business plans with quotas and a monthly AI budget. Plan changes are recorded, but no payment processor is connected.
+- **Evaluations:** versioned test suites for SQL accuracy, retrieval, cited answers and routing.
+- **Notifications** and a **dev mailbox** for emails in development.
+
+## Demo data
+A fictional company, "Kestrel Commerce": 2,400 customers, 47 products, about 27.5k orders, plus 7 policy documents. It has planted patterns to investigate, such as an Electronics revenue drop, high headphone returns and an under-performing sale.
