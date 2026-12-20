@@ -66,7 +66,7 @@ Rules:
 - The file is re-read when it changes. No restart is needed.
 - Set `NEXUS_FEATURES_FILE` to use a file at another path.
 - A value saved in the Admin console (stored in the `platform_settings` table) takes precedence over the file until you reset it.
-- **Docker:** the API image does not copy the `config/` folder, so inside the container the file is absent and every feature defaults to on. To use a file, mount it into the container (for example at `/app/features.json`) and set `NEXUS_FEATURES_FILE=/app/features.json` for the `api` and `worker` services. Or use the Platform features tab, which needs no file.
+- **Docker:** the API image ships `config/features.json` with every feature on. To use your own file, mount it into the container (for example at `/app/features.json`) and set `NEXUS_FEATURES_FILE=/app/features.json` for the `api` and `worker` services. Or use the Platform features tab, which needs no file.
 
 ## Feature reference
 

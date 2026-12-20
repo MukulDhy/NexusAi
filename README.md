@@ -62,7 +62,7 @@ docker compose --profile full up -d --build
 # http://localhost:8080  (nginx serves the SPA and proxies /v1 to the API)
 ```
 
-The API container applies migrations and seeds the demo database on first start. The worker runs as a separate container. The API image doesn't contain `backend/config/features.json`, so all features start on. To use the file, mount it and set `NEXUS_FEATURES_FILE`.
+The API container applies migrations and seeds the demo database on first start. The worker runs as a separate container. The API image includes `config/features.json` (all features on). To use your own file, mount it and set `NEXUS_FEATURES_FILE`.
 
 ## Demo data
 
