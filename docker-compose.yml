@@ -3,6 +3,8 @@
 # The same server hosts two databases:
 #   nexus      - application metadata (tenants, users, documents, chunks, audit, ...)
 #   nexus_demo - synthetic e-commerce "customer" database used by the demo workspace
+#
+#   docker compose --profile full up -d --build   -> db + api + worker + web on http://localhost:8080
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -24,33 +26,43 @@ services:
   api:
     build: ./backend
     profiles: ["full"]
-    env_file: .env
+    env_file: [{ path: .env, required: false }]
     environment:
       NEXUS_DATABASE_URL: postgresql+psycopg://nexus:nexus_dev_password@db:5432/nexus
       NEXUS_DEMO_DATABASE_HOST: db
       NEXUS_DEMO_DATABASE_PORT: "5432"
+      NEXUS_MIGRATE_ON_START: "true"
+      NEXUS_RUN_WORKER_IN_PROCESS: "false"
+      NEXUS_PUBLIC_APP_URL: http://localhost:8080
     depends_on:
       db: { condition: service_healthy }
     ports: ["8000:8000"]
     volumes: ["storage:/app/storage"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
 
   worker:
     build: ./backend
     profiles: ["full"]
     command: ["python", "-m", "app.worker"]
-    env_file: .env
+    env_file: [{ path: .env, required: false }]
     environment:
       NEXUS_DATABASE_URL: postgresql+psycopg://nexus:nexus_dev_password@db:5432/nexus
       NEXUS_DEMO_DATABASE_HOST: db
       NEXUS_DEMO_DATABASE_PORT: "5432"
+      NEXUS_PUBLIC_APP_URL: http://localhost:8080
     depends_on:
-      db: { condition: service_healthy }
+      api: { condition: service_healthy }  # the API container applies migrations first
     volumes: ["storage:/app/storage"]
 
   web:
     build: ./frontend
     profiles: ["full"]
-    depends_on: [api]
+    depends_on:
+      api: { condition: service_healthy }
     ports: ["8080:80"]
 
 volumes:

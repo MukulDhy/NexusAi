@@ -9,3 +9,4 @@ backend/storage/
 *.egg-info/
 .env.*
 !.env.example
+*.tsbuildinfo

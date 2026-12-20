@@ -363,6 +363,17 @@ def seed(verbose: bool = True) -> dict[str, int]:
     return counts
 
 
+def is_seeded() -> bool:
+    s = get_settings()
+    with psycopg.connect(host=s.demo_database_host, port=s.demo_database_port, dbname=s.demo_database_name,
+                         user=s.demo_admin_user, password=s.demo_admin_password) as conn:
+        return conn.execute("SELECT to_regclass('public.orders') IS NOT NULL").fetchone()[0]
+
+
 if __name__ == "__main__":
-    seed()
+    # --if-missing: used by the container entrypoint so restarts don't rebuild the demo data.
+    if "--if-missing" in sys.argv and is_seeded():
+        print("demo database already seeded; skipping")
+    else:
+        seed()
     sys.exit(0)
