@@ -48,7 +48,7 @@ export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: s
   const [save, setSave] = useState(false);
   const { feature } = useAuth();
   return (
-    <div id={`art-${q.id}`} className={clsx("mt-3 rounded-xl border bg-white p-3", highlight ? "border-brand-500 ring-2 ring-brand-100" : "border-slate-200")}>
+    <div id={`art-${q.id}`} className={clsx("mt-3 rounded-xl border bg-surface p-3", highlight ? "border-brand-500 ring-2 ring-brand-100" : "border-slate-200")}>
       <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="text-xs font-semibold text-brand-700">[{q.id}] <span className="font-normal text-slate-500">{q.connection_name}</span></div>
@@ -59,7 +59,7 @@ export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: s
           {messageId && q.status === "ok" && feature("dashboards") && <button onClick={() => setSave(true)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><LayoutDashboard className="h-3.5 w-3.5" /> Save to dashboard</button>}
         </div>
       </div>
-      {showSql && <pre className="mb-2 max-h-60 overflow-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">{q.sql || "—"}</pre>}
+      {showSql && <pre className="mb-2 max-h-60 overflow-auto rounded-lg bg-ink-900 p-3 text-xs text-ink-100">{q.sql || "—"}</pre>}
       {q.status !== "ok" ? (
         <div className="rounded-lg bg-red-50 p-2.5 text-sm text-red-800">This query could not be completed: {q.error || q.status}{q.attempts > 1 ? ` (after ${q.attempts} attempts)` : ""}</div>
       ) : q.chart ? (
@@ -165,7 +165,7 @@ export function useCitationHandler(payload: any) {
 function Analysis({ items }: { items: any[] }) {
   if (!items?.length) return null;
   return (
-    <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+    <div className="mt-3 rounded-xl border border-slate-200 bg-surface p-3 text-xs">
       <div className="mb-1.5 font-semibold text-slate-700">Statistical analysis</div>
       <ul className="space-y-1.5 text-slate-600">
         {items.map((a) => (
@@ -203,7 +203,7 @@ export function AnswerBody({ content, payload, messageId, onSuggest }: { content
           <div className="mb-1 text-xs font-semibold text-slate-600">Sources</div>
           <div className="flex flex-wrap gap-1.5">
             {[...(p.citations || []), ...(p.web || [])].map((c: any) => (
-              <button key={c.id} onClick={() => setCite(c)} className="inline-flex max-w-xs items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 hover:border-brand-500">
+              <button key={c.id} onClick={() => setCite(c)} className="inline-flex max-w-xs items-center gap-1 rounded-lg border border-slate-200 bg-surface px-2 py-1 text-xs text-slate-600 hover:border-brand-500">
                 <span className="font-semibold text-brand-700">{c.id}</span>
                 {c.url ? <Globe className="h-3 w-3" /> : <FileText className="h-3 w-3" />}
                 <span className="truncate">{c.title}{c.page ? ` p.${c.page}` : ""}</span>

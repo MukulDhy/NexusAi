@@ -44,7 +44,7 @@ export default function Home() {
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">Talk to {org?.name || "your organization"}</h1>
           <p className="mt-1 text-sm text-white/80">Ask about your data and your policies. Every answer comes with the query and sources behind it.</p>
           {chatOn && (
-            <form onSubmit={submit} className="mt-6 rounded-2xl bg-white p-2 text-slate-800 shadow-lg">
+            <form onSubmit={submit} className="mt-6 rounded-2xl bg-surface p-2 text-slate-800 shadow-lg">
               <textarea aria-label="Ask a question" rows={2} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
                 placeholder="e.g. Which region grew fastest last quarter, and why?" className="block w-full resize-none rounded-xl px-3 py-2 text-[15px] outline-none" />
               <div className="flex flex-wrap items-center gap-1.5 px-2 pb-1">
@@ -73,7 +73,7 @@ export default function Home() {
       {chatOn && (
         <section className="mt-6 grid gap-4 md:grid-cols-3">
           {STARTERS.map((g) => (
-            <div key={g.group} className="rounded-2xl border border-slate-200 bg-white p-4">
+            <div key={g.group} className="rounded-2xl border border-slate-200 bg-surface p-4">
               <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-800"><g.icon className="h-4 w-4 text-brand-500" />{g.group}</div>
               <div className="space-y-1.5">
                 {g.items.map((s) => (
@@ -94,7 +94,7 @@ export default function Home() {
           { label: "Dashboards", value: dashes.data?.length, icon: LayoutDashboard, to: "/app/dashboards", loading: dashes.isLoading, on: feature("dashboards") },
           { label: "Reports", value: reports.data?.length, icon: FileText, to: "/app/reports", loading: reports.isLoading, on: feature("reports") },
         ].filter((s) => s.on).map((s) => (
-          <Link key={s.label} to={s.to} className="card-hover rounded-2xl border border-slate-200 bg-white p-4 hover:border-brand-500">
+          <Link key={s.label} to={s.to} className="card-hover rounded-2xl border border-slate-200 bg-surface p-4 hover:border-brand-500">
             <s.icon className="h-5 w-5 text-slate-400" />
             {s.loading ? <Skeleton className="mt-3 h-8 w-12" /> : <div className="mt-3 text-2xl font-semibold text-slate-900 tabular-nums">{s.value ?? "—"}</div>}
             <div className="text-sm text-slate-500">{s.label}</div>
@@ -104,7 +104,7 @@ export default function Home() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         {chatOn && (
-          <div className="rounded-2xl border border-slate-200 bg-white">
+          <div className="rounded-2xl border border-slate-200 bg-surface">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><span className="font-medium text-slate-900">Recent conversations</span><Link to="/app/chat" className="text-xs text-brand-600">New chat <Plus className="inline h-3 w-3" /></Link></div>
             <div className="p-2">
               {convs.isLoading && <div className="space-y-2 p-2"><Skeleton className="h-6" /><Skeleton className="h-6" /><Skeleton className="h-6" /></div>}
@@ -118,7 +118,7 @@ export default function Home() {
             </div>
           </div>
         )}
-        <div className="rounded-2xl border border-slate-200 bg-white">
+        <div className="rounded-2xl border border-slate-200 bg-surface">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><span className="font-medium text-slate-900">Connected sources</span><Link to="/app/sources" className="text-xs text-brand-600">Manage <ArrowRight className="inline h-3 w-3" /></Link></div>
           <div className="p-2">
             {conns.isLoading && <div className="space-y-2 p-2"><Skeleton className="h-10" /><Skeleton className="h-10" /></div>}

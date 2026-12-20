@@ -61,7 +61,7 @@ export default function ReportView() {
         )}
       </div>
       {r.status === "generating" && (
-        <div className="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+        <div className="mb-6 rounded-xl border border-slate-200 bg-surface p-5">
           <div className="flex items-center justify-between text-sm"><span className="text-slate-700">{r.progress_message || "Queued…"}</span><span className="text-slate-500">{r.progress ?? 0}%</span></div>
           <div className="mt-2 h-1.5 overflow-hidden rounded bg-slate-100"><div className="h-full bg-brand-500 transition-all" style={{ width: `${r.progress ?? 0}%` }} /></div>
           {r.job_id && <Button size="sm" variant="secondary" className="mt-3" onClick={() => cancel.mutate()}><X className="h-3.5 w-3.5" /> Cancel</Button>}
@@ -74,7 +74,7 @@ export default function ReportView() {
           <div className="mt-2 flex justify-end gap-2"><Button variant="secondary" onClick={() => setEdit(null)}>Cancel</Button><Button onClick={() => save.mutate({ content_md: edit })} loading={save.isPending}>Save</Button></div>
         </div>
       ) : r.content_md ? (
-        <article className="rounded-xl border border-slate-200 bg-white p-8">
+        <article className="rounded-xl border border-slate-200 bg-surface p-8">
           {parts.map((p: string, i: number) => i % 2 === 0
             ? <Fragment key={i}><AnswerMarkdown text={p} onCite={onCite} /></Fragment>
             : sqlById[p] ? <SqlArtifact key={i} q={sqlById[p]} /> : null)}

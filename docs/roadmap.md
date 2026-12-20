@@ -38,7 +38,6 @@ This page tracks the phased plan, what is implemented and verified, and what is 
 - **Forecasting:** linear trend with an 80% prediction interval only. No seasonality.
 - **Dashboard layout:** widgets are moved and resized with buttons on a 12-column grid. There is no drag and drop.
 - **Billing:** plans, quotas and history are real, but no payment processor is integrated. Plan changes are recorded as not charged.
-- **Dark mode:** not implemented. The chart palette is validated for light surfaces only.
 - **Tenancy hardening:** isolation is enforced in application code and tested. PostgreSQL row-level security as a second layer is not enabled yet.
 - **Rate limiting:** in-process. With several API replicas, limits apply per replica. A shared store (Redis) would be needed for global limits.
 - **Observability export:** metrics are visible in-app. There is no Prometheus or OpenTelemetry exporter yet.

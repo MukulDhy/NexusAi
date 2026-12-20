@@ -58,3 +58,6 @@ Owners and admins open **Admin console** in the sidebar. Each feature has a togg
 | Owner | Everything, plus workspace and billing management, and deciding their own approval requests |
 
 Admins can assign only roles below admin. Each workspace must keep at least one owner.
+
+## Theme (dark mode)
+NexusAI opens in dark mode by default. Use the Light / Dark / System switch in the top bar (app), the header (landing page) or the top right of the sign-in page. Your choice is saved in the browser. **System** follows your operating system and changes live. Charts switch palettes with the theme.

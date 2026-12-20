@@ -42,7 +42,7 @@ export default function Billing() {
           const lim = b.limits[k];
           const pct = lim ? Math.min(100, (used / lim) * 100) : 0;
           return (
-            <div key={k} className="rounded-xl border border-slate-200 bg-white p-4">
+            <div key={k} className="rounded-xl border border-slate-200 bg-surface p-4">
               <div className="text-xs text-slate-500">{label}</div>
               <div className="mt-1 text-lg font-semibold text-slate-900 tabular-nums">{fmt(used)} <span className="text-sm font-normal text-slate-400">/ {lim ? fmt(lim) : "∞"}</span></div>
               <div className="mt-2 h-1.5 overflow-hidden rounded bg-slate-100"><div className={clsx("h-full", pct >= 90 ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-brand-500")} style={{ width: `${pct}%` }} /></div>
@@ -64,7 +64,7 @@ export default function Billing() {
       <h2 className="mt-8 mb-3 text-lg font-semibold">Plans</h2>
       <div className="grid gap-4 md:grid-cols-3">
         {b.plans.map((p: any) => (
-          <div key={p.code} className={clsx("rounded-xl border bg-white p-5", p.code === b.plan ? "border-brand-500 ring-2 ring-brand-100" : "border-slate-200")}>
+          <div key={p.code} className={clsx("rounded-xl border bg-surface p-5", p.code === b.plan ? "border-brand-500 ring-2 ring-brand-100" : "border-slate-200")}>
             <div className="flex items-center justify-between"><span className="font-semibold">{p.name}</span>{p.code === b.plan && <Badge color="blue">Current</Badge>}</div>
             <div className="mt-1 text-2xl font-semibold">{p.price_cents ? `$${(p.price_cents / 100).toFixed(0)}` : "Free"}<span className="text-sm font-normal text-slate-500">{p.price_cents ? " / month" : ""}</span></div>
             <ul className="mt-3 space-y-1 text-sm text-slate-600">

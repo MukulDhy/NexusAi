@@ -35,7 +35,7 @@ export default function Automations() {
       {list.data?.length === 0 && <EmptyState icon={<Timer className="h-8 w-8" />} title="No automations">Schedule a weekly report or alert when a metric crosses a threshold.</EmptyState>}
       <div className="space-y-3">
         {(list.data || []).map((a) => (
-          <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+          <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-surface p-4">
             <div>
               <div className="flex items-center gap-2 font-medium text-slate-900">{a.kind === "report" ? <Timer className="h-4 w-4 text-brand-500" /> : <Zap className="h-4 w-4 text-amber-500" />}{a.name} <StatusBadge status={a.status} />{a.last_status && <StatusBadge status={a.last_status} />}</div>
               <div className="mt-1 text-xs text-slate-500">

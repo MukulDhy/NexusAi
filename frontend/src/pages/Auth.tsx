@@ -7,6 +7,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { Button, ErrorBox, Input, Spinner } from "../components/ui";
 import { api, safeNext } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { ThemeToggle } from "../lib/theme";
 
 function AuthShell({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
@@ -24,7 +25,8 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: Re
         </div>
         <div className="relative mt-10 text-xs text-white/60">PostgreSQL · MySQL · SQL Server · MongoDB · PDF · Word · Excel</div>
       </aside>
-      <main className="flex items-center justify-center bg-white px-6 py-12">
+      <main className="relative flex items-center justify-center bg-surface px-6 py-12">
+        <div className="absolute top-4 right-4"><ThemeToggle /></div>
         <div className="w-full max-w-sm animate-fade-up">
           <Link to="/" className="mb-8 flex items-center gap-2 lg:hidden"><Gauge className="h-7 w-7 text-brand-500" /><span className="text-xl font-semibold text-slate-900">NexusAI</span></Link>
           <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
@@ -49,7 +51,7 @@ function HeroDemo() {
   const typed = DEMO_Q.slice(0, Math.min(DEMO_Q.length, Math.floor(t * 1.2)));
   const phase = t < 40 ? 0 : t < 55 ? 1 : t < 70 ? 2 : t < 82 ? 3 : 4;
   return (
-    <div className="relative rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl shadow-brand-500/10" aria-label="Example conversation (illustrative)">
+    <div className="relative rounded-2xl border border-slate-200 bg-surface p-5 shadow-2xl shadow-brand-500/10" aria-label="Example conversation (illustrative)">
       <div className="mb-4 flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-red-300" /><span className="h-2.5 w-2.5 rounded-full bg-amber-300" /><span className="h-2.5 w-2.5 rounded-full bg-emerald-300" /><span className="ml-2 text-[11px] text-slate-400">Example · demo dataset</span></div>
       <div className="flex justify-end"><div className={clsx("max-w-[85%] rounded-2xl rounded-br-md bg-brand-500 px-3.5 py-2 text-sm text-white", phase === 0 && "caret")}>{typed || "\u00a0"}</div></div>
       {phase >= 1 && (
@@ -60,7 +62,7 @@ function HeroDemo() {
         </div>
       )}
       {phase >= 2 && (
-        <pre className="mt-3 overflow-hidden rounded-lg bg-slate-900 p-2.5 text-[11px] leading-relaxed text-slate-200 animate-fade-up">{`SELECT date_trunc('quarter', o.order_date) AS quarter,
+        <pre className="mt-3 overflow-hidden rounded-lg bg-ink-900 p-2.5 text-[11px] leading-relaxed text-ink-100 animate-fade-up">{`SELECT date_trunc('quarter', o.order_date) AS quarter,
        SUM(oi.quantity * oi.unit_price) AS revenue
 FROM orders o JOIN order_items oi ON ...
 WHERE c.name = 'Electronics' GROUP BY 1`}</pre>
@@ -100,12 +102,13 @@ export function Landing() {
     { icon: Bot, t: "Ask anything", d: "The agent plans, queries, reads and cross-checks, then answers with charts and citations." },
   ];
   return (
-    <div className="min-h-full bg-white">
-      <header className="sticky top-0 z-20 border-b border-slate-100 bg-white/80 backdrop-blur">
+    <div className="min-h-full bg-surface">
+      <header className="sticky top-0 z-20 border-b border-slate-100 bg-surface/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-2"><Gauge className="h-7 w-7 text-brand-500" /><span className="text-xl font-semibold">NexusAI</span></div>
           <nav className="hidden gap-6 text-sm text-slate-600 md:flex"><a href="#how" className="hover:text-slate-900">How it works</a><a href="#sources" className="hover:text-slate-900">Data sources</a><a href="#trust" className="hover:text-slate-900">Security</a></nav>
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <Link to="/login"><Button variant="ghost">Sign in</Button></Link>
             <Link to="/register"><Button>Get started free</Button></Link>
           </div>
@@ -135,7 +138,7 @@ export function Landing() {
           <h2 className="text-center text-3xl font-semibold text-slate-900">From question to evidence in seconds</h2>
           <div className="mt-10 grid gap-5 md:grid-cols-3">
             {steps.map((s, i) => (
-              <div key={s.t} className="card-hover rounded-2xl border border-slate-200 bg-white p-6">
+              <div key={s.t} className="card-hover rounded-2xl border border-slate-200 bg-surface p-6">
                 <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600"><s.icon className="h-5 w-5" /></span><span className="text-xs font-semibold text-slate-400">STEP {i + 1}</span></div>
                 <div className="mt-4 font-semibold text-slate-900">{s.t}</div>
                 <p className="mt-1 text-sm text-slate-600">{s.d}</p>
@@ -175,7 +178,7 @@ export function Landing() {
         </div>
       </section>
 
-      <section id="trust" className="border-t border-slate-100 bg-slate-900 py-20 text-white">
+      <section id="trust" className="border-t border-slate-100 bg-ink-900 py-20 text-white">
         <div className="mx-auto max-w-6xl px-6">
           <h2 className="text-3xl font-semibold">Governed from day one</h2>
           <div className="mt-8 grid gap-5 md:grid-cols-4">
@@ -186,7 +189,7 @@ export function Landing() {
               { icon: BookOpen, t: "Audit everything", d: "Tamper-evident audit log and approvals for external actions." },
             ].map((f) => (
               <div key={f.t} className="rounded-2xl border border-white/10 bg-white/5 p-5">
-                <f.icon className="h-5 w-5 text-brand-100" />
+                <f.icon className="h-5 w-5 text-white/80" />
                 <div className="mt-3 font-medium">{f.t}</div>
                 <p className="mt-1 text-sm text-white/70">{f.d}</p>
               </div>

@@ -9,11 +9,35 @@ import {
   ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { fmtNumber } from "../lib/api";
+import { useTheme } from "../lib/theme";
 
 export const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
-const SEQ = ["#e9f2fc", "#c3dbf6", "#8fbcef", "#5a9be6", "#257de0", "#1a5fae", "#10427b"];
-const AXIS = { stroke: "#94a3b8", fontSize: 11, tickLine: false, axisLine: false } as const;
-const GRID = <CartesianGrid stroke="#e2e8f0" strokeDasharray="0" vertical={false} />;
+// Dark-surface palette: same hue order as SERIES, lighter/saturated steps (>= 4.5:1 on #101a2e), hue-adjacent pairs kept apart.
+const SERIES_DARK = ["#5aa2f5", "#ff9560", "#2ed3a8", "#f5c542", "#f59ac2", "#4cc561", "#a08bf5", "#f46d6e"];
+const SEQ_LIGHT = ["#e9f2fc", "#c3dbf6", "#8fbcef", "#5a9be6", "#257de0", "#1a5fae", "#10427b"];
+// Dark sequential ramp runs dark -> light so "more" is always brighter against the surface.
+const SEQ_DARK = ["#16304f", "#1d4a80", "#2563b0", "#3b82d6", "#5a9be6", "#8fbcef", "#c3dbf6"];
+
+/** Theme-aware chart colours; components using it re-render when the theme changes. */
+export function useChartTheme() {
+  const { resolved } = useTheme();
+  const dark = resolved === "dark";
+  return useMemo(() => {
+    const grid = dark ? "#263450" : "#e2e8f0";
+    return {
+      dark,
+      series: dark ? SERIES_DARK : SERIES,
+      seq: dark ? SEQ_DARK : SEQ_LIGHT,
+      axis: { stroke: dark ? "#9aa8bd" : "#94a3b8", fill: dark ? "#9aa8bd" : "#64748b", fontSize: 11, tickLine: false, axisLine: false } as const,
+      grid,
+      cursor: dark ? "#38496a" : "#94a3b8",
+      cursorFill: dark ? "rgb(148 163 184 / .12)" : "#f1f5f9",
+      surface: dark ? "#101a2e" : "#ffffff",
+      label: dark ? "#cbd5e1" : "#334155",
+      empty: dark ? "#172238" : "#f8fafc",
+    };
+  }, [dark]);
+}
 export const CHART_TYPES = ["kpi", "line", "area", "bar", "pie", "scatter", "funnel", "heatmap", "histogram", "table"];
 
 export type ChartSpec = {
@@ -27,7 +51,7 @@ const tick = (v: any) => (typeof v === "number" ? (Math.abs(v) >= 1e7 ? `${(v / 
 function TooltipBox({ active, payload, label: l }: any) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-md">
+    <div className="rounded-lg border border-slate-200 bg-surface px-3 py-2 text-xs shadow-md">
       {l !== undefined && <div className="mb-1 font-medium text-slate-700">{String(l)}</div>}
       {payload.map((p: any, i: number) => (
         <div key={i} className="flex items-center gap-2 text-slate-600">
@@ -65,7 +89,7 @@ export function DataTable({ columns, rows, max = 200 }: { columns: string[]; row
         </thead>
         <tbody>
           {rows.slice(0, max).map((r, i) => (
-            <tr key={i} className="odd:bg-white even:bg-slate-50/50">
+            <tr key={i} className="odd:bg-surface even:bg-slate-50/50">
               {r.map((v, j) => <td key={j} className={`border-b border-slate-100 px-2.5 py-1 ${typeof v === "number" ? "text-right tabular-nums" : ""}`}>{typeof v === "number" ? fmtNumber(v) : v === null ? "—" : String(v)}</td>)}
             </tr>
           ))}
@@ -103,6 +127,8 @@ function Kpi({ spec }: { spec: ChartSpec }) {
 }
 
 function Heatmap({ spec }: { spec: ChartSpec }) {
+  const T = useChartTheme();
+  const SEQ = T.seq;
   const x = spec.x!, s = spec.series!, y = spec.y![0];
   const xs = [...new Set(spec.data.map((d) => d[x]))];
   const ss = [...new Set(spec.data.map((d) => d[s]))];
@@ -120,7 +146,7 @@ function Heatmap({ spec }: { spec: ChartSpec }) {
               <td className="pr-2 text-right text-slate-600">{String(sv)}</td>
               {xs.map((xv) => {
                 const v = lookup.get(`${xv}|${sv}`);
-                return <td key={String(xv)} title={`${sv} · ${xv}: ${fmtNumber(v)}`} className="h-7 min-w-9 border-2 border-white" style={{ background: v == null ? "#f8fafc" : color(Number(v)) }} />;
+                return <td key={String(xv)} title={`${sv} · ${xv}: ${fmtNumber(v)}`} className="h-7 min-w-9 border-2 border-surface" style={{ background: v == null ? T.empty : color(Number(v)) }} />;
               })}
             </tr>
           ))}
@@ -135,6 +161,7 @@ export function ChartView({ spec, height = 280, allowTypeChange = true, onTypeCh
   const [view, setView] = useState<"chart" | "table">(spec.type === "table" ? "table" : "chart");
   const [type, setType] = useState(spec.type);
   const ref = useRef<HTMLDivElement>(null);
+  const T = useChartTheme();
   const rows = useMemo(() => spec.data.map((d) => spec.columns.map((c) => d[c])), [spec]);
   const eff: ChartSpec = { ...spec, type };
   const changeType = (t: string) => {
@@ -162,7 +189,7 @@ export function ChartView({ spec, height = 280, allowTypeChange = true, onTypeCh
       c.width = svg.clientWidth * 2;
       c.height = svg.clientHeight * 2;
       const g = c.getContext("2d")!;
-      g.fillStyle = "#fff";
+      g.fillStyle = T.surface;
       g.fillRect(0, 0, c.width, c.height);
       g.drawImage(img, 0, 0, c.width, c.height);
       c.toBlob((b) => b && saveBlob(b, "image/png", `${spec.title || "chart"}.png`));
@@ -174,7 +201,7 @@ export function ChartView({ spec, height = 280, allowTypeChange = true, onTypeCh
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         {allowTypeChange && (
-          <select aria-label="Chart type" value={type} onChange={(e) => changeType(e.target.value)} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs">
+          <select aria-label="Chart type" value={type} onChange={(e) => changeType(e.target.value)} className="rounded-md border border-slate-200 bg-surface px-2 py-1 text-xs">
             {CHART_TYPES.filter(canDraw).map((t) => <option key={t} value={t}>{label(t)}</option>)}
           </select>
         )}
@@ -196,6 +223,9 @@ export function ChartView({ spec, height = 280, allowTypeChange = true, onTypeCh
 }
 
 function Drawing({ spec, height }: { spec: ChartSpec; height: number }) {
+  const T = useChartTheme();
+  const SERIES = T.series, AXIS = T.axis;
+  const GRID = <CartesianGrid stroke={T.grid} strokeDasharray="0" vertical={false} />;
   if (spec.type === "kpi") return <Kpi spec={spec} />;
   if (spec.type === "heatmap") return <Heatmap spec={spec} />;
   const x = spec.x!;
@@ -217,11 +247,11 @@ function Drawing({ spec, height }: { spec: ChartSpec; height: number }) {
           {GRID}
           <XAxis dataKey={x} {...AXIS} tickFormatter={(v) => String(v).slice(0, 10)} minTickGap={24} />
           <YAxis {...AXIS} tickFormatter={tick} width={52} />
-          <Tooltip content={<TooltipBox />} cursor={{ stroke: "#94a3b8", strokeWidth: 1 }} />
+          <Tooltip content={<TooltipBox />} cursor={{ stroke: T.cursor, strokeWidth: 1 }} />
           {legend}
           {keys.map((k, i) =>
             spec.type === "line" ? (
-              <Line key={k} type="monotone" dataKey={k} stroke={SERIES[i]} strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: "#fff" }} />
+              <Line key={k} type="monotone" dataKey={k} stroke={SERIES[i]} strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: T.surface }} />
             ) : (
               <Area key={k} type="monotone" dataKey={k} stroke={SERIES[i]} strokeWidth={2} fill={SERIES[i]} fillOpacity={0.12} />
             ),
@@ -238,7 +268,7 @@ function Drawing({ spec, height }: { spec: ChartSpec; height: number }) {
     return (
       <ResponsiveContainer width="100%" height={horizontal ? Math.max(height, rows.length * 26) : height}>
         <BarChart data={rows} layout={horizontal ? "vertical" : "horizontal"} margin={{ top: 8, right: 16, left: 4, bottom: 0 }} barCategoryGap={spec.type === "histogram" ? 1 : "20%"} barGap={2}>
-          <CartesianGrid stroke="#e2e8f0" vertical={horizontal} horizontal={!horizontal} />
+          <CartesianGrid stroke={T.grid} vertical={horizontal} horizontal={!horizontal} />
           {horizontal ? (
             <>
               <XAxis type="number" {...AXIS} tickFormatter={tick} />
@@ -250,7 +280,7 @@ function Drawing({ spec, height }: { spec: ChartSpec; height: number }) {
               <YAxis {...AXIS} tickFormatter={tick} width={52} />
             </>
           )}
-          <Tooltip content={<TooltipBox />} cursor={{ fill: "#f1f5f9" }} />
+          <Tooltip content={<TooltipBox />} cursor={{ fill: T.cursorFill }} />
           {legend}
           {keys.map((k, i) => (
             <Bar key={k} dataKey={k} fill={SERIES[i]} radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]} maxBarSize={44} />
@@ -265,10 +295,10 @@ function Drawing({ spec, height }: { spec: ChartSpec; height: number }) {
       <ResponsiveContainer width="100%" height={height}>
         <PieChart>
           <Tooltip content={<TooltipBox />} />
-          <Pie data={rows} dataKey={y} nameKey={x} innerRadius="55%" outerRadius="85%" paddingAngle={1} stroke="#fff" strokeWidth={2}>
+          <Pie data={rows} dataKey={y} nameKey={x} innerRadius="55%" outerRadius="85%" paddingAngle={1} stroke={T.surface} strokeWidth={2}>
             {rows.map((_, i) => <Cell key={i} fill={SERIES[i % 8]} />)}
           </Pie>
-          <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+          <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} formatter={(v) => <span className="text-slate-600">{String(v)}</span>} />
         </PieChart>
       </ResponsiveContainer>
     );
@@ -280,7 +310,7 @@ function Drawing({ spec, height }: { spec: ChartSpec; height: number }) {
         <FunnelChart>
           <Tooltip content={<TooltipBox />} />
           <Funnel data={rows.map((r, i) => ({ ...r, fill: SERIES[i % 8] }))} dataKey={y} nameKey={x} isAnimationActive={false}>
-            <LabelList position="right" fill="#334155" stroke="none" dataKey={x} fontSize={12} />
+            <LabelList position="right" fill={T.label} stroke="none" dataKey={x} fontSize={12} />
           </Funnel>
         </FunnelChart>
       </ResponsiveContainer>
@@ -295,7 +325,7 @@ function Drawing({ spec, height }: { spec: ChartSpec; height: number }) {
           <XAxis dataKey={x} type="number" name={label(x)} {...AXIS} tickFormatter={tick} />
           <YAxis dataKey={y} type="number" name={label(y)} {...AXIS} tickFormatter={tick} width={52} />
           <Tooltip content={<TooltipBox />} />
-          <Scatter data={rows} fill={SERIES[0]} stroke="#fff" strokeWidth={2} shape="circle" />
+          <Scatter data={rows} fill={SERIES[0]} stroke={T.surface} strokeWidth={2} shape="circle" />
         </ScatterChart>
       </ResponsiveContainer>
     );

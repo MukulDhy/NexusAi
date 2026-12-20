@@ -33,8 +33,8 @@ export default function Onboarding() {
         {(me?.organizations.length || 0) > 0 && step === 0 && <button className="text-sm text-slate-500 hover:text-slate-700" onClick={() => nav("/app")}>Back to my workspace</button>}
       </header>
       <main className="mx-auto max-w-4xl px-6 pb-16">
-        <div className="mb-6 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm"><Stepper steps={steps.map((s) => s.label)} current={step} /></div>
-        <div key={step} className="animate-fade-up rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+        <div className="mb-6 rounded-2xl border border-slate-200 bg-surface px-5 py-4 shadow-sm"><Stepper steps={steps.map((s) => s.label)} current={step} /></div>
+        <div key={step} className="animate-fade-up rounded-2xl border border-slate-200 bg-surface p-7 shadow-sm">
           {cur === "workspace" && <WorkspaceStep demo={demo} setDemo={setDemo} onNext={() => setStep(1)} />}
           {cur === "ai" && <AIKeyStep onNext={() => setStep(step + 1)} />}
           {cur === "connect" && <ConnectStep demo={demo} onNext={() => setStep(step + 1)} />}
@@ -80,7 +80,7 @@ function WorkspaceStep({ demo, setDemo, onNext }: { demo: boolean; setDemo: (v: 
           { v: false, icon: Database, t: "Start empty", d: "Connect your own database and upload your own policies in the next steps." },
         ].map((o) => (
           <button type="button" key={String(o.v)} onClick={() => setDemo(o.v)} aria-pressed={demo === o.v}
-            className={clsx("card-hover rounded-xl border p-4 text-left", demo === o.v ? "border-brand-500 bg-brand-50/50 ring-2 ring-brand-100" : "border-slate-200 bg-white")}>
+            className={clsx("card-hover rounded-xl border p-4 text-left", demo === o.v ? "border-brand-500 bg-brand-50/50 ring-2 ring-brand-100" : "border-slate-200 bg-surface")}>
             <o.icon className={clsx("h-5 w-5", demo === o.v ? "text-brand-600" : "text-slate-400")} />
             <div className="mt-2 font-medium text-slate-900">{o.t}</div>
             <div className="mt-0.5 text-xs text-slate-500">{o.d}</div>
@@ -217,7 +217,7 @@ function DoneStep({ demo }: { demo: boolean }) {
       <p className="mx-auto mt-1 max-w-lg text-sm text-slate-500">Ask in plain language. NexusAI plans the investigation, runs read-only queries, reads your policies and cites every source.</p>
       <div className="mx-auto mt-6 grid max-w-2xl gap-2">
         {feature("chat") && ideas.map((q) => (
-          <button key={q} onClick={() => nav("/app/chat", { state: { ask: q } })} className="card-hover flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm text-slate-700 hover:border-brand-500">
+          <button key={q} onClick={() => nav("/app/chat", { state: { ask: q } })} className="card-hover flex items-center justify-between rounded-xl border border-slate-200 bg-surface px-4 py-3 text-left text-sm text-slate-700 hover:border-brand-500">
             {q} <ArrowRight className="h-4 w-4 text-brand-500" />
           </button>
         ))}

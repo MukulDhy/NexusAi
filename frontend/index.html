@@ -4,6 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23257de0'/><path d='M9 22V10l14 12V10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0a0f1d" />
+    <script>
+      // Apply the saved theme before first paint (default: dark) to avoid a white flash.
+      (function () {
+        try {
+          var c = localStorage.getItem("nexus-theme");
+          if (c !== "light" && c !== "dark" && c !== "system") c = "dark";
+          var dark = c === "dark" || (c === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+          var d = document.documentElement;
+          if (dark) d.classList.add("dark");
+          d.style.colorScheme = dark ? "dark" : "light";
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#0a0f1d" : "#f8fafc");
+        } catch (e) { document.documentElement.classList.add("dark"); }
+      })();
+    </script>
     <title>NexusAI — Business intelligence you can trust</title>
   </head>
   <body>

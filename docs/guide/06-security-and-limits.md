@@ -45,7 +45,6 @@ No payment processor is connected, so plan changes are recorded as not charged.
 - The default `hash` embedder has weaker semantic recall than a neural one. Embeddings ignore personal keys.
 - Forecasts are linear only, with no seasonality.
 - Dashboard widgets use buttons, not drag and drop.
-- No dark mode.
 - No payment processor. Plan changes are recorded as not charged.
 - No Prometheus or OpenTelemetry exporter yet.
 - Cron schedules run in UTC.

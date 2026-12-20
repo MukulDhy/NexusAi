@@ -28,7 +28,7 @@ export default function Dashboards() {
       {list.data?.length === 0 && <EmptyState icon={<LayoutDashboard className="h-8 w-8" />} title="No dashboards yet" action={can("dashboards.create") && <Button onClick={openNew}>Create a dashboard</Button>}>Create one here, generate one from a description, or save any chart from a chat answer.</EmptyState>}
       <div className="grid gap-4 md:grid-cols-3">
         {(list.data || []).map((d) => (
-          <Link key={d.id} to={`/app/dashboards/${d.id}`} className="rounded-xl border border-slate-200 bg-white p-5 hover:border-brand-500">
+          <Link key={d.id} to={`/app/dashboards/${d.id}`} className="rounded-xl border border-slate-200 bg-surface p-5 hover:border-brand-500">
             <div className="flex items-start justify-between"><span className="font-medium text-slate-900">{d.name}</span><Badge color={d.visibility === "org" ? "blue" : "gray"}>{d.visibility === "org" ? "shared" : "private"}</Badge></div>
             {d.description && <p className="mt-1 line-clamp-2 text-sm text-slate-500">{d.description}</p>}
             <div className="mt-3 text-xs text-slate-400">{d.widget_count} widgets · updated {fmtDate(d.updated_at)}</div>

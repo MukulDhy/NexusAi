@@ -115,7 +115,7 @@ export default function DashboardView() {
           {d.description && <p className="mt-0.5 text-sm text-slate-500">{d.description}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs">
+          <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-surface px-2 py-1 text-xs">
             <span className="text-slate-500">Date range</span>
             <input aria-label="Start date" type="date" disabled={!d.can_edit} value={range.start} onChange={(e) => setRange({ ...range, start: e.target.value })} className="rounded px-1" />
             <span>–</span>
@@ -145,7 +145,7 @@ export default function DashboardView() {
             const w = byId[l.id];
             if (!w) return null;
             return (
-              <div key={l.id} className={clsx("flex min-h-0 flex-col rounded-xl border bg-white p-3", editLayout ? "border-brand-500 border-dashed" : "border-slate-200")}
+              <div key={l.id} className={clsx("flex min-h-0 flex-col rounded-xl border bg-surface p-3", editLayout ? "border-brand-500 border-dashed" : "border-slate-200")}
                 style={{ gridColumn: `${l.x + 1} / span ${l.w}`, gridRow: `${l.y + 1} / span ${l.h}` }}>
                 <div className="mb-1 flex items-start justify-between gap-2">
                   <div className="min-w-0"><div className="truncate text-sm font-medium text-slate-800">{w.title}</div><div className="text-[11px] text-slate-400">Refreshed {fmtDate(w.refreshed_at)}</div></div>

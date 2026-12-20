@@ -91,7 +91,7 @@ function SchemaExplorer({ data, version, setVersion }: { data: any; version?: nu
   if (!data.tables.length) return <EmptyState title="No schema discovered yet">Refresh the schema to discover tables.</EmptyState>;
   return (
     <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
-      <div className="rounded-xl border border-slate-200 bg-white">
+      <div className="rounded-xl border border-slate-200 bg-surface">
         <div className="border-b border-slate-100 p-2">
           <div className="relative"><Search className="absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-400" /><input aria-label="Search tables and columns" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tables & columns" className="w-full rounded-lg border border-slate-200 py-1.5 pr-2 pl-8 text-sm outline-none" /></div>
           {version && <div className="mt-2 flex items-center justify-between rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800">Viewing version {version}<button className="underline" onClick={() => setVersion(undefined)}>latest</button></div>}
@@ -164,7 +164,7 @@ function QueryRunner({ connId, disabled, conn, tables }: { connId: string; disab
     <div className="space-y-4">
       <Card title={label} actions={<Button size="sm" onClick={() => run.mutate()} loading={run.isPending} disabled={disabled || !sql.trim()}><Play className="h-3.5 w-3.5" /> Run</Button>}>
         <textarea aria-label={mongo ? "MongoDB query" : "SQL query"} spellCheck={false} value={sql} onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !disabled && !run.isPending && sql.trim()) run.mutate(); }}
-          className="h-44 w-full rounded-lg border border-slate-200 bg-slate-900 p-3 font-mono text-[13px] text-slate-100 outline-none" />
+          className="h-44 w-full rounded-lg border border-slate-200 bg-ink-900 p-3 font-mono text-[13px] text-ink-100 outline-none" />
         <p className="mt-2 text-xs text-slate-500">
           {mongo
             ? <>Format: {"{"}"collection": "name", "pipeline": [ stages ]{"}"}. Read-only stages only ($match, $group, $project, $sort, $limit, $lookup, $unwind…); $out, $merge, $where and server-side JavaScript are rejected. </>
@@ -206,7 +206,7 @@ function Glossary({ connId, notes, tables, manage, onChange }: { connId: string;
         {manage && <Button size="sm" onClick={() => setEdit({ kind: "metric", target: "", description: "", sql_hint: "" })}><Plus className="h-3.5 w-3.5" /> Add entry</Button>}
       </div>
       {notes.length === 0 ? <EmptyState title="No glossary entries">Add metric definitions and table descriptions to improve answer accuracy.</EmptyState> : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-2">Kind</th><th>Target</th><th>Definition</th><th>SQL hint</th><th /></tr></thead>
             <tbody>
@@ -249,7 +249,7 @@ function Versions({ versions, onView }: { versions: any[]; onView: (v: number) =
           ...(d.type_changes || []).map((x: any) => `~ ${x.column}: ${x.from} → ${x.to}`),
         ];
         return (
-          <div key={v.version} className="rounded-xl border border-slate-200 bg-white p-4">
+          <div key={v.version} className="rounded-xl border border-slate-200 bg-surface p-4">
             <div className="flex items-center justify-between"><div className="font-medium">Version {v.version} <span className="text-sm font-normal text-slate-500">· {fmtDate(v.created_at)}</span></div><Button size="sm" variant="secondary" onClick={() => onView(v.version)}>View schema</Button></div>
             <ul className="mt-2 font-mono text-xs text-slate-600">{changes.length ? changes.map((c) => <li key={c}>{c}</li>) : <li>No structural changes</li>}</ul>
           </div>

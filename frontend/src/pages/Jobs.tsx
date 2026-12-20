@@ -20,7 +20,7 @@ export default function Jobs() {
       <ErrorBox error={q.error} />
       {q.data?.length === 0 && <EmptyState title="No jobs">Jobs appear here when you upload documents, generate reports and more.</EmptyState>}
       {(q.data?.length || 0) > 0 && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-2.5">Job</th><th>Status</th><th>Progress</th><th>Attempts</th><th>Created</th><th>Finished</th><th /></tr></thead>
             <tbody>

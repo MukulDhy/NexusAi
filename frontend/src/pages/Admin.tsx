@@ -24,7 +24,7 @@ export default function Admin() {
 }
 
 function Stat({ label, value, sub }: { label: string; value: any; sub?: string }) {
-  return <div className="rounded-xl border border-slate-200 bg-white p-4"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">{value ?? "—"}</div>{sub && <div className="text-xs text-slate-400">{sub}</div>}</div>;
+  return <div className="rounded-xl border border-slate-200 bg-surface p-4"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">{value ?? "—"}</div>{sub && <div className="text-xs text-slate-400">{sub}</div>}</div>;
 }
 const ms = (v: any) => (v == null ? "—" : v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${v} ms`);
 
@@ -73,7 +73,7 @@ function Runs() {
       <div className="mb-3 flex justify-end"><Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="w-40"><option value="">All statuses</option>{["running", "succeeded", "failed", "cancelled"].map((s) => <option key={s}>{s}</option>)}</Select></div>
       {q.isLoading && <Spinner />}
       <ErrorBox error={q.error} />
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-2.5">Started</th><th>Kind</th><th>Intent</th><th>User</th><th>Status</th><th className="text-right">Latency</th><th className="text-right">TTFT</th><th className="text-right">Tokens</th><th className="pr-4 text-right">Cost</th></tr></thead>
           <tbody>
@@ -137,7 +137,7 @@ function Evals() {
       {list.isLoading && <Spinner />}
       <div className="space-y-2">
         {(list.data || []).map((e) => (
-          <button key={e.id} onClick={() => setOpen(e.id)} className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white p-3 text-left hover:border-brand-500">
+          <button key={e.id} onClick={() => setOpen(e.id)} className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-surface p-3 text-left hover:border-brand-500">
             <div><div className="text-sm font-medium">{e.suite} <span className="font-normal text-slate-500">· dataset {e.dataset_version} · {e.model || "no model"}</span></div><div className="text-xs text-slate-500">{fmtDate(e.created_at)}</div></div>
             <div className="flex flex-wrap justify-end gap-1">{Object.entries(e.summary || {}).slice(0, 6).map(([k, v]: any) => <Badge key={k} color={typeof v === "object" && v?.skipped ? "gray" : "blue"}>{k}: {typeof v === "object" ? (v.skipped ? "skipped" : v.score != null ? `${Math.round(v.score * 100)}%` : `${v.passed ?? "?"}/${v.total ?? "?"}`) : String(v)}</Badge>)}</div>
           </button>
@@ -171,7 +171,7 @@ function Platform() {
   return (
     <div>
       <p className="mb-3 text-sm text-slate-500">Operational counts across all workspaces. Content is never shown here.</p>
-      <div className="overflow-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-auto rounded-xl border border-slate-200 bg-surface">
         <table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr>{cols.map((c) => <th key={c} className="px-3 py-2">{c.replace(/_/g, " ")}</th>)}</tr></thead>
           <tbody>{q.data!.map((o) => <tr key={o.id} className="border-t border-slate-100">{cols.map((c) => <td key={c} className="px-3 py-1.5 text-xs">{typeof o[c] === "number" ? fmtNumber(o[c]) : String(o[c])}</td>)}</tr>)}</tbody></table>
       </div>
