@@ -201,6 +201,7 @@ def execute_saved_sql(conn: Connection, db: Session, sql: str) -> dict:
     t0 = time.perf_counter()
     res = build_connector(conn).execute(vq.sql, max_rows=s.sql_max_rows, timeout_ms=s.sql_statement_timeout_ms)
     d = res.to_dict()
+    d["sql"] = vq.sql  # the policy-rewritten statement that actually ran
     d["duration_ms"] = int((time.perf_counter() - t0) * 1000)
     return d
 

@@ -84,7 +84,7 @@ def run_automation(ctx: jobs.JobContext) -> dict:
             job = jobs.enqueue(db, a.org_id, "generate_report", {"report_id": str(rep.id)}, title=f"Report: {rep.title}",
                                created_by=a.created_by, idempotency_key=f"autoreport:{aid}:{ctx.payload['occurrence']}")
             rep.job_id = job.id
-            notify(db, a, f"Scheduled report started: {a.name}", "A new report is being generated.", f"{app_url}/reports/{rep.id}")
+            notify(db, a, f"Scheduled report started: {a.name}", "A new report is being generated.", f"{app_url}/app/reports/{rep.id}")
             a.last_status = "ok"
             audit(db, "automation.executed", org_id=a.org_id, resource_type="automation", resource_id=a.id,
                   details={"kind": a.kind, "report_id": str(rep.id), "occurrence": ctx.payload["occurrence"]})
@@ -106,7 +106,7 @@ def run_automation(ctx: jobs.JobContext) -> dict:
                                               (cfg.get("comparison", "above") == "above" and value > thr))
             if breached:
                 notify(db, a, f"Alert: {a.name}", f"{col} is {value} ({cfg.get('comparison', 'above')} threshold {thr}).",
-                       f"{app_url}/automations")
+                       f"{app_url}/app/automations")
             a.last_status = "breached" if breached else "ok"
             audit(db, "automation.executed", org_id=a.org_id, resource_type="automation", resource_id=a.id,
                   details={"kind": a.kind, "value": value, "breached": breached, "occurrence": ctx.payload["occurrence"]})

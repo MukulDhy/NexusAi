@@ -24,7 +24,9 @@ from app.models import Membership, Organization, User, UserSession, utcnow
 from app.security.rbac import Perm, has_perm, role_can_access_source
 from app.security.tokens import hash_token
 
-DB = Annotated[Session, Depends(get_db)]
+# scope="function": commit (and its errors) happen before the response is sent, so a client never
+# sees success for a write that did not persist, and its next request reads its own writes.
+DB = Annotated[Session, Depends(get_db, scope="function")]
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 

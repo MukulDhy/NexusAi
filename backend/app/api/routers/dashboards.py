@@ -19,7 +19,7 @@ from app.api.deps import DB, Tenant, get_owned, require, TenantContext
 from app.api.errors import AppError, Forbidden, NotFound
 from app.connectors.base import ConnectorError
 from app.connectors.sql_safety import SQLPolicyError
-from app.models import Connection, Dashboard, Message, Widget, utcnow
+from app.models import Connection, Conversation, Dashboard, Message, Widget, utcnow
 from app.security.rbac import Perm
 from app.services import jobs
 from app.services.audit import audit
@@ -191,6 +191,9 @@ def add_widget(dash_id: uuid.UUID, body: WidgetIn, db: DB, t: TenantContext = re
     sql, conn_id, chart_type = body.sql, body.connection_id, body.chart_type
     if body.message_id:
         m = get_owned(db, Message, body.message_id, t)
+        conv = db.get(Conversation, m.conversation_id)
+        if not conv or conv.user_id != t.user_id:  # conversations are private to their author
+            raise NotFound("That result is not available.")
         art = next((q for q in (m.payload or {}).get("sql", []) if q["id"] == body.sql_id and q["status"] == "ok"), None)
         if not art:
             raise NotFound("That result is not available.")

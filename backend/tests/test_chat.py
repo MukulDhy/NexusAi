@@ -110,3 +110,30 @@ def test_quota_blocks_before_expensive_work(owner_with_org):
     conv = api.post("/v1/conversations", 201, json={}).json()
     r = api.post(f"/v1/conversations/{conv['id']}/messages", 429, json={"content": "revenue?"})
     assert r.json()["code"] == "quota_exceeded"
+
+
+def test_pinned_sources_limit_the_agent(owner_with_org):
+    """Selecting only 'docs' must keep the agent away from every database."""
+    api = owner_with_org(demo=True)
+    drain_jobs()
+    conv = api.post("/v1/conversations", 201, json={"source_ids": ["docs"]}).json()
+    done, _ = _ask(api, conv["id"], "What is our monthly revenue?")
+    assert done["payload"]["sql"] == []
+
+
+def test_chat_result_cannot_be_saved_by_another_member(owner_with_org, new_user):
+    from tests.conftest import add_member
+
+    owner = owner_with_org(demo=True, plan="team")
+    drain_jobs()
+    conv = owner.post("/v1/conversations", 201, json={}).json()
+    done, _ = _ask(owner, conv["id"], "What is our monthly revenue?")
+    analyst = new_user()
+    add_member(owner, analyst, "analyst")
+    d = analyst.post("/v1/dashboards", 201, json={"name": "Mine"}).json()
+    analyst.post(f"/v1/dashboards/{d['id']}/widgets", 404,
+                 json={"title": "stolen", "message_id": done["message_id"], "sql_id": "Q1"})
+    d2 = owner.post("/v1/dashboards", 201, json={"name": "Owner"}).json()
+    w = owner.post(f"/v1/dashboards/{d2['id']}/widgets", 201,
+                   json={"title": "Revenue", "message_id": done["message_id"], "sql_id": "Q1"}).json()
+    assert w["result"]["row_count"] > 12 and w["result"]["sql"]

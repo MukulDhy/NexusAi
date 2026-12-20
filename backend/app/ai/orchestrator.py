@@ -81,7 +81,7 @@ def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) ->
     conns = db.scalars(select(Connection).where(Connection.org_id == org.id, Connection.status == "active")).all()
     allowed = [c for c in conns if role_can_access_source(role, c.access_roles)]
     pinned = [p for p in (pinned or []) if p]
-    if pinned and any(p != "docs" and p != "web" for p in pinned):
+    if pinned:  # an explicit selection limits the agent to exactly those sources
         allowed = [c for c in allowed if str(c.id) in pinned]
     settings = (org.settings or {})
     web_on = bool(settings.get("web_research_enabled")) and research_available()

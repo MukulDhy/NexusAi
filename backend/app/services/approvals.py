@@ -41,7 +41,7 @@ def execute(db: Session, a: Approval) -> dict:
         rep = db.get(Report, uuid.UUID(a.details["report_id"]))
         if not rep or rep.org_id != a.org_id:
             raise ValueError("The report no longer exists.")
-        link = f"{get_settings().public_app_url}/reports/{rep.id}"
+        link = f"{get_settings().public_app_url}/app/reports/{rep.id}"
         for email in a.details.get("recipients", []):
             # Body contains the report text: this is the external disclosure that was approved.
             queue_email(db, email, f"Report: {rep.title}", f"{a.details.get('message', '')}\n\n{rep.content_md}\n\n—\nShared from NexusAI ({link})",
