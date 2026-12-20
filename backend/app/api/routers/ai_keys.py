@@ -17,13 +17,14 @@ from sqlalchemy import select
 
 from app.ai.gateway import PROVIDER_CATALOG, GatewayError, list_provider_models
 from app.api.deps import DB, Auth
+from app.features import feature_gate
 from app.api.errors import AppError, NotFound
 from app.config import get_settings
 from app.models import UserAIKey, utcnow
 from app.security.crypto import decrypt_secret, encrypt_secret
 from app.services.audit import audit
 
-router = APIRouter(prefix="/v1/me/ai-keys", tags=["ai-keys"])
+router = APIRouter(prefix="/v1/me/ai-keys", tags=["ai-keys"], dependencies=[feature_gate("personal_ai_keys")])
 
 ProviderName = Literal["anthropic", "openai", "gemini", "openrouter", "ollama"]
 

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, func, select
 
 from app.api.deps import DB, Auth, Tenant, get_owned, require, TenantContext
+from app.features import feature_gate
 from app.api.errors import Forbidden
 from app.models import (
     Connection, Conversation, Document, EvalRun, Job, Membership, Message, ModelCall, Organization, Run, ToolCall, User, utcnow,
@@ -102,14 +103,14 @@ def trace(run_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.AUDIT_VIEW)
     }
 
 
-@router.get("/admin/evals")
+@router.get("/admin/evals", dependencies=[feature_gate("evaluations")])
 def list_evals(db: DB, t: TenantContext = require(Perm.AI_CONFIGURE)):
     rows = db.scalars(select(EvalRun).where(EvalRun.org_id == t.org_id).order_by(EvalRun.created_at.desc()).limit(50)).all()
     return [{"id": str(e.id), "suite": e.suite, "dataset_version": e.dataset_version, "model": e.model_config_label,
              "summary": e.summary, "created_at": e.created_at.isoformat()} for e in rows]
 
 
-@router.get("/admin/evals/{eval_id}")
+@router.get("/admin/evals/{eval_id}", dependencies=[feature_gate("evaluations")])
 def get_eval(eval_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.AI_CONFIGURE)):
     e = db.get(EvalRun, eval_id)
     if not e or e.org_id != t.org_id:
@@ -120,7 +121,7 @@ def get_eval(eval_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.AI_CONF
             "created_at": e.created_at.isoformat()}
 
 
-@router.post("/admin/evals")
+@router.post("/admin/evals", dependencies=[feature_gate("evaluations")])
 def run_evals(body: EvalIn, db: DB, t: TenantContext = require(Perm.AI_CONFIGURE)):
     job = jobs.enqueue(db, t.org_id, "run_evals", {"suites": body.suites, "user_id": str(t.user_id)},
                        title="Evaluation run", created_by=t.user_id, max_attempts=1)

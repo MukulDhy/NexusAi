@@ -39,7 +39,7 @@ export default function DashboardView() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const toast = useToast();
-  const { can } = useAuth();
+  const { can, feature } = useAuth();
   const q = useQuery<any>({ queryKey: ["dashboard", id], queryFn: () => api.get(`/v1/dashboards/${id}`) });
   const d = q.data;
   const [layout, setLayout] = useState<L[]>([]);
@@ -123,12 +123,14 @@ export default function DashboardView() {
             {d.can_edit && <button className="ml-1 font-medium text-brand-600" onClick={applyRange}>Apply</button>}
           </div>
           <Button variant="secondary" size="sm" onClick={() => refresh.mutate()} loading={refresh.isPending}><RefreshCw className="h-3.5 w-3.5" /> Refresh</Button>
+          {feature("exports") && <>
           <Button variant="secondary" size="sm" onClick={() => dl(`/v1/dashboards/${id}/export?format=csv`, `${d.name}.csv`)}><Download className="h-3.5 w-3.5" /> CSV</Button>
           <Button variant="secondary" size="sm" onClick={() => dl(`/v1/dashboards/${id}/export?format=json`, `${d.name}.json`)}><Download className="h-3.5 w-3.5" /> JSON</Button>
+          </>}
           {d.can_edit && <>
             <Button variant="secondary" size="sm" onClick={() => patch.mutate({ visibility: d.visibility === "org" ? "private" : "org" })}>{d.visibility === "org" ? "Make private" : "Share with workspace"}</Button>
             {editLayout ? <><Button variant="secondary" size="sm" onClick={() => { setEditLayout(false); setLayout(serverLayout()); }}>Cancel</Button><Button size="sm" onClick={saveLayout} loading={patch.isPending}>Save layout</Button></> : <Button variant="secondary" size="sm" onClick={() => setEditLayout(true)}>Edit layout</Button>}
-            {can("chat.use") && <Button variant="secondary" size="sm" onClick={() => setGen(true)}><Sparkles className="h-3.5 w-3.5" /> Generate</Button>}
+            {can("chat.use") && feature("chat") && <Button variant="secondary" size="sm" onClick={() => setGen(true)}><Sparkles className="h-3.5 w-3.5" /> Generate</Button>}
             <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-3.5 w-3.5" /> Add widget</Button>
             <Button variant="ghost" size="sm" onClick={del} aria-label="Delete dashboard"><Trash2 className="h-3.5 w-3.5" /></Button>
           </>}
@@ -136,7 +138,7 @@ export default function DashboardView() {
       </div>
       {d.date_range?.start || d.date_range?.end ? <p className="mb-3 text-xs text-slate-500">Filtered {d.date_range.start || "…"} to {d.date_range.end || "…"} on widgets that have a date column set.</p> : null}
       {d.widgets.length === 0 ? (
-        <EmptyState title="This dashboard is empty" action={d.can_edit && <div className="flex gap-2"><Button onClick={() => setAdding(true)}>Add widget</Button>{can("chat.use") && <Button variant="secondary" onClick={() => setGen(true)}>Generate from a description</Button>}</div>}>Add widgets from SQL or a question, or save charts from chat answers.</EmptyState>
+        <EmptyState title="This dashboard is empty" action={d.can_edit && <div className="flex gap-2"><Button onClick={() => setAdding(true)}>Add widget</Button>{can("chat.use") && feature("chat") && <Button variant="secondary" onClick={() => setGen(true)}>Generate from a description</Button>}</div>}>Add widgets from SQL or a question, or save charts from chat answers.</EmptyState>
       ) : (
         <div className="grid grid-cols-12 gap-3" style={{ gridTemplateRows: `repeat(${rows}, ${ROW}px)` }}>
           {layout.map((l) => {

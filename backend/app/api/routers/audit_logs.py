@@ -9,11 +9,12 @@ from fastapi.responses import Response
 from sqlalchemy import select
 
 from app.api.deps import DB, Tenant, require, TenantContext
+from app.features import feature_gate
 from app.models import AuditEvent
 from app.security.rbac import Perm
 from app.services.audit import verify_chain
 
-router = APIRouter(prefix="/v1/audit", tags=["audit"])
+router = APIRouter(prefix="/v1/audit", tags=["audit"], dependencies=[feature_gate("audit_log")])
 
 
 def _query(t, action, actor, outcome, since, until):
@@ -54,7 +55,7 @@ def verify(db: DB, t: TenantContext = require(Perm.AUDIT_VIEW)):
     return verify_chain(db, t.org_id)
 
 
-@router.get("/export")
+@router.get("/export", dependencies=[feature_gate("exports")])
 def export(db: DB, t: TenantContext = require(Perm.AUDIT_VIEW), action: str | None = None, actor: str | None = None,
            outcome: str | None = None, since: datetime | None = None, until: datetime | None = None):
     rows = db.scalars(_query(t, action, actor, outcome, since, until).order_by(AuditEvent.id).limit(50000)).all()

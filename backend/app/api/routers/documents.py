@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import or_, select
 
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
+from app.features import feature_gate
 from app.api.errors import AppError, Conflict, NotFound
 from app.config import get_settings
 from app.models import Chunk, Document, Job
@@ -18,7 +19,7 @@ from app.services.audit import audit
 from app.services.documents import DuplicateDocument, create_document, delete_document
 from app.services.plans import check_quota, current_usage, limits_for
 
-router = APIRouter(prefix="/v1/documents", tags=["documents"])
+router = APIRouter(prefix="/v1/documents", tags=["documents"], dependencies=[feature_gate("documents")])
 
 
 class DocUpdate(BaseModel):

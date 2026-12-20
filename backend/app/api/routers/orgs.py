@@ -10,8 +10,10 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import func, select
 
 from app.ai.gateway import get_gateway, load_user_route
+from app import features as fx
 from app.ai.research import research_available
 from app.api.deps import DB, Auth, Tenant, get_owned, require, TenantContext
+from app.features import feature_gate
 from app.api.errors import AppError, Conflict, Forbidden, NotFound
 from app.config import get_settings
 from app.models import Invitation, Membership, Organization, User, utcnow
@@ -96,7 +98,8 @@ def create_org(body: OrgCreate, auth: Auth, db: DB):
     auth.user.last_org_id = org.id
     audit(db, "org.created", org_id=org.id, actor_id=auth.user.id, actor_email=auth.user.email, ip=auth.ip,
           resource_type="organization", resource_id=org.id)
-    if body.with_demo_data:
+    # Demo data is offered only while the platform allows it (a new workspace has no overrides yet).
+    if body.with_demo_data and fx.is_enabled(db, None, "demo_data"):
         from app.services.demo import provision_demo
 
         provision_demo(db, org, auth.user.id)
@@ -115,11 +118,13 @@ def switch_org(body: SwitchIn, auth: Auth, db: DB):
 
 
 @router.get("/org")
-def current_org(t: Tenant):
+def current_org(t: Tenant, db: DB):
     gw = get_gateway()
     personal = load_user_route(t.user_id) is not None
-    return {**org_out(t.org, t.role), "available_models": gw.available_models(), "model_defaults": gw.defaults,
-            "ai_enabled": personal or gw.enabled, "ai_source": "personal" if personal else ("deployment" if gw.enabled else None), "web_research_available": research_available(),
+    eff = fx.effective(db, t.org)
+    return {**org_out(t.org, t.role), "features": {k: v["enabled"] for k, v in eff.items()},
+            "available_models": gw.available_models(), "model_defaults": gw.defaults,
+            "ai_enabled": personal or gw.enabled, "ai_source": "personal" if personal else ("deployment" if gw.enabled else None), "web_research_available": research_available() and eff["research"]["enabled"],
             "permissions": sorted(p.value for p in Perm if t.can(p))}
 
 
@@ -219,7 +224,7 @@ def invitations(db: DB, t: TenantContext = require(Perm.MEMBERS_MANAGE)):
     return [{"id": str(i.id), "email": i.email, "role": i.role, "expires_at": i.expires_at.isoformat()} for i in rows]
 
 
-@router.post("/org/invitations", status_code=201)
+@router.post("/org/invitations", status_code=201, dependencies=[feature_gate("team_invites")])
 def invite(body: InviteIn, db: DB, t: TenantContext = require(Perm.MEMBERS_MANAGE)):
     if not can_assign(t.role, body.role):
         raise Forbidden("You cannot invite members with this role.")

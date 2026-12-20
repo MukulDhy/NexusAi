@@ -15,7 +15,7 @@ const ROLE_HELP: Record<string, string> = {
 };
 
 export default function Team() {
-  const { can, org, refresh } = useAuth();
+  const { can, org, refresh, feature } = useAuth();
   const manage = can("members.manage");
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -37,7 +37,7 @@ export default function Team() {
   const revoke = useMutation({ mutationFn: (id: string) => api.del(`/v1/org/invitations/${id}`), onSuccess: r, onError: (e) => toast(errMsg(e), "error") });
   return (
     <div className="mx-auto max-w-5xl px-8 py-8">
-      <PageHeader title="Team" description="Members of this workspace and their roles." actions={manage && <Button onClick={() => setInviting(true)}><Plus className="h-4 w-4" /> Invite member</Button>} />
+      <PageHeader title="Team" description="Members of this workspace and their roles." actions={manage && feature("team_invites") && <Button onClick={() => setInviting(true)}><Plus className="h-4 w-4" /> Invite member</Button>} />
       {members.isLoading && <Spinner />}
       <ErrorBox error={members.error} />
       <Card title={`Members (${members.data?.length ?? 0})`}>

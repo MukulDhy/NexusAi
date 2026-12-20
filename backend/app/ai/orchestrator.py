@@ -27,6 +27,7 @@ from sqlalchemy import select
 from app.ai import analytics, prompts
 from app.ai.gateway import Cancelled, GatewayError, NoModelConfigured, RunContext, get_gateway
 from app.ai.research import research_available, run_research
+from app.features import is_enabled
 from app.ai.retrieval import Hit, hybrid_search
 from app.ai.sql_agent import SQLOutcome, run_sql_task
 from app.db import session_scope
@@ -96,7 +97,7 @@ def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) ->
     if pinned:  # an explicit selection limits the agent to exactly those sources
         allowed = [c for c in allowed if str(c.id) in pinned]
     settings = (org.settings or {})
-    web_on = bool(settings.get("web_research_enabled")) and research_available()
+    web_on = bool(settings.get("web_research_enabled")) and research_available() and is_enabled(db, org, "research")
     has_docs = db.scalar(select(Document.id).where(Document.org_id == org.id, Document.status == "indexed").limit(1)) is not None
     return Scope(
         has_documents=has_docs,

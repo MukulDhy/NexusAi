@@ -7,11 +7,11 @@ import { api, fmtDate } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 export default function Settings() {
-  const { can } = useAuth();
+  const { can, feature } = useAuth();
   const [params, setParams] = useSearchParams();
   const requested = params.get("tab") || "profile";
   const setTab = (t: string) => setParams({ tab: t }, { replace: true });
-  const tabs = [{ id: "profile", label: "Profile" }, { id: "ai-keys", label: "AI keys" }, { id: "security", label: "Security" }, { id: "workspace", label: "Workspace" }];
+  const tabs = [{ id: "profile", label: "Profile" }, ...(feature("personal_ai_keys") ? [{ id: "ai-keys", label: "AI keys" }] : []), { id: "security", label: "Security" }, { id: "workspace", label: "Workspace" }];
   if (can("ai.configure")) tabs.push({ id: "ai", label: "AI & research" });
   tabs.push({ id: "mailbox", label: "Dev mailbox" });
   const tab = tabs.some((t) => t.id === requested) ? requested : "profile";

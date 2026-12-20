@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
+from app.features import feature_gate
 from app.api.errors import AppError
 from app.connectors.base import ConnectorError
 from app.connectors.sql_safety import SQLPolicyError
@@ -20,7 +21,7 @@ from app.services.audit import audit
 from app.services.automations import next_run, validate_cron
 from app.services.plans import check_quota
 
-router = APIRouter(prefix="/v1/automations", tags=["automations"])
+router = APIRouter(prefix="/v1/automations", tags=["automations"], dependencies=[feature_gate("automations")])
 
 
 class Strict(BaseModel):

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import or_, select
 
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
+from app.features import feature_gate
 from app.api.errors import AppError, Forbidden, NotFound
 from app.models import Job, Report, utcnow
 from app.security.rbac import Perm
@@ -19,7 +20,7 @@ from app.services.audit import audit
 from app.services.plans import check_quota
 from app.services.reports import to_docx, to_html
 
-router = APIRouter(prefix="/v1/reports", tags=["reports"])
+router = APIRouter(prefix="/v1/reports", tags=["reports"], dependencies=[feature_gate("reports")])
 
 KINDS = ["daily", "weekly", "monthly_financial", "customer", "product", "market_research", "inventory", "executive", "custom"]
 TEMPLATES = {
@@ -159,7 +160,7 @@ def delete_report(rid: uuid.UUID, db: DB, t: TenantContext = require(Perm.VIEW))
     return {"ok": True}
 
 
-@router.get("/{rid}/export")
+@router.get("/{rid}/export", dependencies=[feature_gate("exports")])
 def export(rid: uuid.UUID, db: DB, t: TenantContext = require(Perm.VIEW), format: Literal["md", "html", "docx"] = "md"):
     r = _get(db, t, rid)
     audit(db, "report.exported", **t.audit_kwargs(), resource_type="report", resource_id=r.id, details={"format": format})

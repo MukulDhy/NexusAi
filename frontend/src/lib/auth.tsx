@@ -12,10 +12,11 @@ export type OrgDetail = {
   id: string; name: string; plan: string; role: string; permissions: string[];
   settings: { web_research_enabled: boolean; ai: Record<string, any>; data_retention_days?: number | null };
   available_models: string[]; model_defaults: Record<string, string>; ai_enabled: boolean; ai_source?: "personal" | "deployment" | null; web_research_available: boolean;
+  features?: Record<string, boolean>;
 };
 
-type Ctx = { me?: Me; org?: OrgDetail; loading: boolean; can: (perm: string) => boolean; refresh: () => Promise<void> };
-const AuthContext = createContext<Ctx>({ loading: true, can: () => false, refresh: async () => {} });
+type Ctx = { me?: Me; org?: OrgDetail; loading: boolean; can: (perm: string) => boolean; feature: (key: string) => boolean; refresh: () => Promise<void> };
+const AuthContext = createContext<Ctx>({ loading: true, can: () => false, feature: () => true, refresh: async () => {} });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
@@ -36,6 +37,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     org: meQ.data?.active_org_id ? orgQ.data : undefined,
     loading: meQ.isLoading || (!!meQ.data?.active_org_id && orgQ.isLoading),
     can: (p) => !!orgQ.data?.permissions.includes(p),
+    // Effective admin feature switch; unknown/unloaded means on (the server still enforces).
+    feature: (k) => orgQ.data?.features?.[k] !== false,
     refresh: async () => {
       await qc.invalidateQueries();
     },

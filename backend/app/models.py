@@ -586,3 +586,13 @@ class UserAIKey(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = ts()
     updated_at: Mapped[datetime] = ts()
+
+
+class PlatformSetting(Base):
+    """Platform-wide key/value settings (e.g. feature-switch overrides set by platform admins)."""
+
+    __tablename__ = "platform_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    updated_at: Mapped[datetime] = ts()

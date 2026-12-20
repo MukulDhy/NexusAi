@@ -15,15 +15,16 @@ const STARTERS: { group: string; icon: any; items: string[] }[] = [
 ];
 
 export default function Home() {
-  const { me, org, can } = useAuth();
+  const { me, org, can, feature } = useAuth();
+  const chatOn = can("chat.use") && feature("chat");
   const nav = useNavigate();
   const [q, setQ] = useState("");
   const [sources, setSources] = useState<string[]>([]);
   const conns = useQuery<any[]>({ queryKey: ["connections"], queryFn: () => api.get("/v1/connections") });
-  const docs = useQuery<any>({ queryKey: ["documents"], queryFn: () => api.get("/v1/documents") });
-  const convs = useQuery<any[]>({ queryKey: ["conversations"], queryFn: () => api.get("/v1/conversations"), enabled: can("chat.use") });
-  const dashes = useQuery<any[]>({ queryKey: ["dashboards"], queryFn: () => api.get("/v1/dashboards") });
-  const reports = useQuery<any[]>({ queryKey: ["reports"], queryFn: () => api.get("/v1/reports") });
+  const docs = useQuery<any>({ queryKey: ["documents"], queryFn: () => api.get("/v1/documents"), enabled: feature("documents") });
+  const convs = useQuery<any[]>({ queryKey: ["conversations"], queryFn: () => api.get("/v1/conversations"), enabled: chatOn });
+  const dashes = useQuery<any[]>({ queryKey: ["dashboards"], queryFn: () => api.get("/v1/dashboards"), enabled: feature("dashboards") });
+  const reports = useQuery<any[]>({ queryKey: ["reports"], queryFn: () => api.get("/v1/reports"), enabled: feature("reports") });
   const active = (conns.data || []).filter((c) => c.status === "active");
   const docCount = (docs.data?.documents || []).filter((d: any) => d.status === "indexed").length;
   const webOn = !!(org?.web_research_available && org?.settings.web_research_enabled);
@@ -42,7 +43,7 @@ export default function Home() {
           <div className="text-sm text-white/80">{greet}, {me?.user.full_name.split(" ")[0]}</div>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">Talk to {org?.name || "your organization"}</h1>
           <p className="mt-1 text-sm text-white/80">Ask about your data and your policies. Every answer comes with the query and sources behind it.</p>
-          {can("chat.use") && (
+          {chatOn && (
             <form onSubmit={submit} className="mt-6 rounded-2xl bg-white p-2 text-slate-800 shadow-lg">
               <textarea aria-label="Ask a question" rows={2} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
                 placeholder="e.g. Which region grew fastest last quarter, and why?" className="block w-full resize-none rounded-xl px-3 py-2 text-[15px] outline-none" />
@@ -54,9 +55,9 @@ export default function Home() {
                     <Database className="h-3 w-3" />{c.name}
                   </button>
                 ))}
-                <button type="button" onClick={() => toggle("docs")} aria-pressed={sources.includes("docs")} className={clsx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition", sources.includes("docs") ? "border-brand-500 bg-brand-50 text-brand-700" : "border-slate-200 text-slate-600 hover:bg-slate-50")}>
+                {feature("documents") && <button type="button" onClick={() => toggle("docs")} aria-pressed={sources.includes("docs")} className={clsx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition", sources.includes("docs") ? "border-brand-500 bg-brand-50 text-brand-700" : "border-slate-200 text-slate-600 hover:bg-slate-50")}>
                   <BookOpen className="h-3 w-3" />Policies & documents{docCount ? ` (${docCount})` : ""}
-                </button>
+                </button>}
                 {webOn && (
                   <button type="button" onClick={() => toggle("web")} aria-pressed={sources.includes("web")} className={clsx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition", sources.includes("web") ? "border-brand-500 bg-brand-50 text-brand-700" : "border-slate-200 text-slate-600 hover:bg-slate-50")}>
                     <Globe className="h-3 w-3" />Web
@@ -69,7 +70,7 @@ export default function Home() {
         </div>
       </section>
 
-      {can("chat.use") && (
+      {chatOn && (
         <section className="mt-6 grid gap-4 md:grid-cols-3">
           {STARTERS.map((g) => (
             <div key={g.group} className="rounded-2xl border border-slate-200 bg-white p-4">
@@ -86,13 +87,13 @@ export default function Home() {
         </section>
       )}
 
-      <section className="mt-6 grid gap-4 sm:grid-cols-4">
+      <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: "Data sources", value: conns.data?.length, icon: Database, to: "/app/sources", loading: conns.isLoading },
-          { label: "Indexed documents", value: docs.data ? docCount : undefined, icon: BookOpen, to: "/app/documents", loading: docs.isLoading },
-          { label: "Dashboards", value: dashes.data?.length, icon: LayoutDashboard, to: "/app/dashboards", loading: dashes.isLoading },
-          { label: "Reports", value: reports.data?.length, icon: FileText, to: "/app/reports", loading: reports.isLoading },
-        ].map((s) => (
+          { label: "Data sources", value: conns.data?.length, icon: Database, to: "/app/sources", loading: conns.isLoading, on: true },
+          { label: "Indexed documents", value: docs.data ? docCount : undefined, icon: BookOpen, to: "/app/documents", loading: docs.isLoading, on: feature("documents") },
+          { label: "Dashboards", value: dashes.data?.length, icon: LayoutDashboard, to: "/app/dashboards", loading: dashes.isLoading, on: feature("dashboards") },
+          { label: "Reports", value: reports.data?.length, icon: FileText, to: "/app/reports", loading: reports.isLoading, on: feature("reports") },
+        ].filter((s) => s.on).map((s) => (
           <Link key={s.label} to={s.to} className="card-hover rounded-2xl border border-slate-200 bg-white p-4 hover:border-brand-500">
             <s.icon className="h-5 w-5 text-slate-400" />
             {s.loading ? <Skeleton className="mt-3 h-8 w-12" /> : <div className="mt-3 text-2xl font-semibold text-slate-900 tabular-nums">{s.value ?? "—"}</div>}
@@ -102,7 +103,7 @@ export default function Home() {
       </section>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        {can("chat.use") && (
+        {chatOn && (
           <div className="rounded-2xl border border-slate-200 bg-white">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><span className="font-medium text-slate-900">Recent conversations</span><Link to="/app/chat" className="text-xs text-brand-600">New chat <Plus className="inline h-3 w-3" /></Link></div>
             <div className="p-2">
@@ -128,11 +129,11 @@ export default function Home() {
                 <StatusBadge status={c.status === "active" ? c.health : c.status} />
               </Link>
             ))}
-            <Link to="/app/documents" className="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-slate-50">
+            {feature("documents") && <Link to="/app/documents" className="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-slate-50">
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><BookOpen className="h-4 w-4" /></span>
               <div className="flex-1"><div className="text-sm font-medium text-slate-800">Policies & documents</div><div className="text-xs text-slate-500">{docCount} indexed · upload more</div></div>
-            </Link>
-            {conns.data?.length === 0 && can("connections.manage") && <Link to="/app/sources" className="m-2 block rounded-lg border-2 border-dashed border-slate-300 p-3 text-center text-sm text-slate-600 hover:border-brand-500">+ Connect a database</Link>}
+            </Link>}
+            {conns.data?.length === 0 && can("connections.manage") && feature("data_connections") && <Link to="/app/sources" className="m-2 block rounded-lg border-2 border-dashed border-slate-300 p-3 text-center text-sm text-slate-600 hover:border-brand-500">+ Connect a database</Link>}
           </div>
         </div>
       </div>

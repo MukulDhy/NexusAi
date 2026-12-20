@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
+from app.features import ensure_enabled, feature_gate
 from app.api.errors import AppError, Conflict, NotFound
 from app.connectors.base import KINDS, SUPPORTED_KINDS, ConnectorError, build_connector, default_schemas, kind_info
 from app.connectors.sql_safety import SQLPolicyError
@@ -140,8 +141,9 @@ def _temp_connection(kind: str, cfg: ConnConfig) -> Connection:
     return Connection(kind=kind, config=_config_dict(kind, cfg), secret_encrypted=encrypt_secret({"password": cfg.password}))
 
 
-@router.post("/schemas")
-def discover_schemas(body: ConnTest, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+@router.post("/schemas", dependencies=[feature_gate("data_connections")])
+def discover_schemas(body: ConnTest, db: DB, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+    ensure_enabled(db, t.org, f"connector.{body.kind}")
     """List the schemas (or databases) available on an unsaved connection, so the client can choose."""
     try:
         return {"schemas": build_connector(_temp_connection(body.kind, body.config)).list_schemas()}
@@ -151,8 +153,9 @@ def discover_schemas(body: ConnTest, t: TenantContext = require(Perm.CONNECTIONS
         raise AppError("Could not read schemas from this data source.", code="connection_failed", status=400)
 
 
-@router.post("/test")
-def test_connection(body: ConnTest, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+@router.post("/test", dependencies=[feature_gate("data_connections")])
+def test_connection(body: ConnTest, db: DB, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+    ensure_enabled(db, t.org, f"connector.{body.kind}")
     temp = _temp_connection(body.kind, body.config)
     try:
         return build_connector(temp).test()
@@ -162,8 +165,9 @@ def test_connection(body: ConnTest, t: TenantContext = require(Perm.CONNECTIONS_
         return {"ok": False, "error": "Could not connect to the database."}
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[feature_gate("data_connections")])
 def create_connection(body: ConnCreate, db: DB, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+    ensure_enabled(db, t.org, f"connector.{body.kind}")
     check_quota(db, t.org, "connections")
     if db.scalar(select(Connection.id).where(Connection.org_id == t.org_id, Connection.name == body.name)):
         raise Conflict("A data source with this name already exists.")
@@ -342,7 +346,7 @@ def delete_note(conn_id: uuid.UUID, note_id: uuid.UUID, db: DB, t: TenantContext
     return {"ok": True}
 
 
-@router.post("/{conn_id}/query")
+@router.post("/{conn_id}/query", dependencies=[feature_gate("chat")])
 def run_query(conn_id: uuid.UUID, body: QueryIn, db: DB, t: TenantContext = require(Perm.CHAT)):
     """Run an inspected/edited query. Same policy gate as AI-generated SQL."""
     c = _get_visible(db, t, conn_id)

@@ -10,8 +10,8 @@ from sqlalchemy import text
 
 from app.api.errors import install_error_handlers
 from app.api.routers import (
-    admin, ai_keys, approvals, audit_logs, auth, automations, billing, chat, connections, dashboards, documents, jobs,
-    notifications, orgs, reports,
+    admin, ai_keys, approvals, audit_logs, auth, automations, billing, chat, connections, dashboards, documents, features,
+    jobs, notifications, orgs, reports,
 )
 from app.config import get_settings
 from app.db import get_engine
@@ -73,7 +73,7 @@ def create_app() -> FastAPI:
         return {"status": "ready"}
 
     for r in (auth, orgs, connections, documents, chat, dashboards, reports, jobs, approvals, automations,
-              billing, audit_logs, admin, notifications, ai_keys):
+              billing, audit_logs, admin, notifications, ai_keys, features):
         app.include_router(r.router)
     return app
 

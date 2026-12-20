@@ -20,6 +20,7 @@ from app.ai.charts import CHART_TYPES, build_chart, retype_chart
 from app.ai.gateway import GatewayError, RunContext, get_gateway
 from app.ai.sql_agent import execute_saved_sql, run_sql_task
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
+from app.features import ensure_enabled, feature_gate
 from app.api.errors import AppError, Forbidden, NotFound
 from app.connectors.base import ConnectorError
 from app.connectors.sql_safety import SQLPolicyError
@@ -29,7 +30,7 @@ from app.services import jobs
 from app.services.audit import audit
 from app.services.plans import check_quota, record_usage
 
-router = APIRouter(prefix="/v1/dashboards", tags=["dashboards"])
+router = APIRouter(prefix="/v1/dashboards", tags=["dashboards"], dependencies=[feature_gate("dashboards")])
 
 
 class Strict(BaseModel):
@@ -336,7 +337,7 @@ def generate(dash_id: uuid.UUID, body: GenerateIn, db: DB, t: TenantContext = re
     return {"job_id": str(job.id)}
 
 
-@router.get("/{dash_id}/export")
+@router.get("/{dash_id}/export", dependencies=[feature_gate("exports")])
 def export(dash_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.VIEW), format: Literal["json", "csv"] = "json"):
     d = _get(db, t, dash_id)
     audit(db, "dashboard.exported", **t.audit_kwargs(), resource_type="dashboard", resource_id=d.id, details={"format": format})
@@ -388,6 +389,7 @@ def generate_dashboard_job(ctx: jobs.JobContext) -> dict:
     with session_scope() as db:
         d = db.get(Dashboard, dash_id)
         org = db.get(Organization, ctx.org_id)
+        ensure_enabled(db, org, "dashboards")
         scope = build_scope(db, org, uuid.UUID(ctx.payload["user_id"]), ctx.payload["role"])
         ai = (org.settings or {}).get("ai", {})
         if not d or not scope.connections:

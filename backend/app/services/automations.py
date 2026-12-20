@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import session_scope
+from app.features import is_enabled
 from app.models import Automation, Connection, Membership, Notification, Organization, Report, User, utcnow
 from app.services import jobs
 from app.services.audit import audit
@@ -83,6 +84,8 @@ def run_automation(ctx: jobs.JobContext) -> dict:
         org = db.get(Organization, a.org_id)
         if not org or org.deleted_at:
             return {"skipped": "workspace deleted"}
+        if not is_enabled(db, org, "automations"):
+            return {"skipped": "automations are disabled for this workspace"}
         a.last_run_at = utcnow()
         if a.kind == "report":
             rep = Report(org_id=a.org_id, title=f"{a.name} — {utcnow().date().isoformat()}", kind=a.config.get("kind", "custom"),

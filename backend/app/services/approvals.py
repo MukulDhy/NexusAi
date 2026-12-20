@@ -11,6 +11,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.features import ensure_enabled
 from app.models import Approval, Automation, Report, utcnow
 from app.services.audit import audit
 from app.services.mailer import queue_email
@@ -21,6 +22,7 @@ ACTIONS = {"send_report", "activate_automation"}
 def create_approval(db: Session, org_id: uuid.UUID, requested_by: uuid.UUID, action: str, title: str, *,
                     reason: str, details: dict, destination: str, risks: list[str], ttl_hours: int = 72) -> Approval:
     assert action in ACTIONS
+    ensure_enabled(db, org_id, "approvals")
     a = Approval(org_id=org_id, action=action, title=title[:200], reason=reason, details=details, destination=destination,
                  risks=risks, requested_by=requested_by, expires_at=utcnow() + timedelta(hours=ttl_hours))
     db.add(a)

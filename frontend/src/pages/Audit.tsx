@@ -2,9 +2,11 @@ import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { Download, ShieldCheck, ShieldX } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, ErrorBox, Input, Modal, PageHeader, Select, Spinner, StatusBadge, errMsg, useToast } from "../components/ui";
+import { useAuth } from "../lib/auth";
 import { api, download, fmtDate } from "../lib/api";
 
 export default function Audit() {
+  const { feature } = useAuth();
   const toast = useToast();
   const [f, setF] = useState({ action: "", actor: "", outcome: "", since: "", until: "" });
   const [applied, setApplied] = useState(f);
@@ -23,7 +25,7 @@ export default function Audit() {
       <PageHeader title="Audit log" description="Append-only record of security-relevant actions. Each entry is hash-chained to the previous one, so tampering is detectable."
         actions={<>
           <Button variant="secondary" onClick={() => verify.mutate()} loading={verify.isPending}><ShieldCheck className="h-4 w-4" /> Verify integrity</Button>
-          <Button variant="secondary" onClick={() => download(`/v1/audit/export?${params()}`, "audit-log.csv").catch((e) => toast(errMsg(e), "error"))}><Download className="h-4 w-4" /> Export CSV</Button>
+          {feature("exports") && <Button variant="secondary" onClick={() => download(`/v1/audit/export?${params()}`, "audit-log.csv").catch((e) => toast(errMsg(e), "error"))}><Download className="h-4 w-4" /> Export CSV</Button>}
         </>} />
       {verify.data && (
         <div className={`mb-4 flex items-center gap-2 rounded-lg p-3 text-sm ${verify.data.valid ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>

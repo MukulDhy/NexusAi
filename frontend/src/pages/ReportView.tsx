@@ -6,8 +6,10 @@ import { CitationPanel, SqlArtifact } from "../components/Answer";
 import { AnswerMarkdown } from "../components/Markdown";
 import { BackLink, Badge, Button, ErrorBox, Input, Modal, Spinner, StatusBadge, Textarea, errMsg, useToast } from "../components/ui";
 import { api, download, fmtDate } from "../lib/api";
+import { useAuth } from "../lib/auth";
 
 export default function ReportView() {
+  const { feature } = useAuth();
   const { id } = useParams();
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -47,12 +49,12 @@ export default function ReportView() {
         </div>
         {r.status !== "generating" && (
           <div className="flex flex-wrap gap-2">
-            {["md", "html", "docx"].map((f) => <Button key={f} size="sm" variant="secondary" disabled={!r.content_md} onClick={() => download(`/v1/reports/${id}/export?format=${f}`, `${name}.${f}`).catch((e) => toast(errMsg(e), "error"))}><Download className="h-3.5 w-3.5" /> {f.toUpperCase()}</Button>)}
+            {feature("exports") && ["md", "html", "docx"].map((f) => <Button key={f} size="sm" variant="secondary" disabled={!r.content_md} onClick={() => download(`/v1/reports/${id}/export?format=${f}`, `${name}.${f}`).catch((e) => toast(errMsg(e), "error"))}><Download className="h-3.5 w-3.5" /> {f.toUpperCase()}</Button>)}
             {r.can_edit && <>
               <Button size="sm" variant="secondary" onClick={() => save.mutate({ visibility: r.visibility === "org" ? "private" : "org" })}>{r.visibility === "org" ? "Make private" : "Share"}</Button>
               <Button size="sm" variant="secondary" onClick={() => setEdit(r.content_md)} disabled={!r.content_md}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
               <Button size="sm" variant="secondary" onClick={() => confirm("Regenerate? Manual edits will be replaced.") && regen.mutate()}><RefreshCw className="h-3.5 w-3.5" /> Regenerate</Button>
-              <Button size="sm" onClick={() => setSend(true)} disabled={r.status !== "draft" || !r.content_md}><Mail className="h-3.5 w-3.5" /> Send</Button>
+              {feature("approvals") && <Button size="sm" onClick={() => setSend(true)} disabled={r.status !== "draft" || !r.content_md}><Mail className="h-3.5 w-3.5" /> Send</Button>}
               <Button size="sm" variant="ghost" onClick={del} aria-label="Delete report"><Trash2 className="h-3.5 w-3.5" /></Button>
             </>}
           </div>
