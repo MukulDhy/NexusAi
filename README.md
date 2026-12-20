@@ -1,0 +1,111 @@
+# NexusAI
+
+NexusAI is a multi-tenant business-intelligence assistant. It connects to PostgreSQL databases and business documents, answers questions with an auditable multi-step agent, and shows the SQL, sources and assumptions behind every number. You can turn answers into dashboards, reports and scheduled automations. Admin controls cover roles, approvals, quotas and a tamper-evident audit log.
+
+It is a modular monolith: a FastAPI backend with an in-process or separate job worker, a React single-page app, and PostgreSQL with pgvector for everything stored, including vectors.
+
+## Quick start (local development)
+
+Requirements: Docker, Python 3.12, Node 22.
+
+```bash
+# 1. Database: PostgreSQL 16 + pgvector on localhost:55432 (app DB, demo DB, test DB)
+docker compose up -d db
+
+# 2. Backend
+python -m venv .venv
+.venv/Scripts/pip install -r backend/requirements.txt     # macOS/Linux: .venv/bin/pip
+cd backend
+../.venv/Scripts/alembic upgrade head                       # create the schema
+../.venv/Scripts/python -m app.demo.seed_demo_db            # synthetic e-commerce data (re-runnable)
+../.venv/Scripts/uvicorn app.main:app --port 8000           # API + in-process job worker
+
+# 3. Frontend (new terminal)
+cd frontend
+npm install
+npm run dev                                                 # http://localhost:5173 (proxies /v1 to :8000)
+```
+
+Open http://localhost:5173, create an account, and create a workspace with **Include demo data** checked. Emails such as verification links and invitations aren't sent in development. Read them under **Settings → Dev mailbox**, or in the API log.
+
+### Enabling AI
+
+NexusAI ships with no default model provider. Each user adds their own key in **Settings → AI keys** (also offered during setup): Claude (Anthropic), OpenAI, Google Gemini, OpenRouter, or a self-hosted Ollama server. A key belongs to that user only. It is encrypted at rest, never returned to the browser, and used only for that user's own chat, reports, dashboards and evaluations, in any workspace they belong to. "Check key & load models" validates the key against the provider and lists its models.
+
+Without a key, everything except AI generation still works: document search returns the matching passages without synthesis, and the query runner, dashboards from SQL, documents and admin features all run.
+
+Optionally, the server operator can configure a shared fallback model in `.env` (see [.env.example](.env.example)) for users who haven't added a key:
+
+```bash
+NEXUS_ANTHROPIC_API_KEY=...      # smart: claude-opus-5-5, fast: claude-haiku-5-5
+# or NEXUS_OPENAI_API_KEY=..., or NEXUS_COMPAT_BASE_URL=http://localhost:11434/v1 + NEXUS_COMPAT_MODELS=[...]
+```
+
+`NEXUS_AI_ALLOW_CUSTOM_BASE_URLS` (default `true`) lets users point Ollama at any http(s) address the API server can reach. Turn it off on shared deployments where that server can reach internal services.
+
+Web research also needs `NEXUS_SEARCH_PROVIDER` (tavily, brave or searxng) and its key, plus the **Settings → AI & research** toggle in each workspace.
+
+### Full stack in Docker
+
+```bash
+cp .env.example .env    # optional: add provider keys
+docker compose --profile full up -d --build
+# http://localhost:8080  (nginx serves the SPA and proxies /v1 to the API)
+```
+
+The API container applies migrations and seeds the demo database on first start. The worker runs as a separate container.
+
+## Demo data
+
+The demo workspace connects to `nexus_demo`, a deterministic, entirely fictional dataset for a company called "Kestrel Commerce". It runs from 2025-01 to 2026-11 and has 2,400 customers, 47 products, about 27.5k orders, returns, inventory and campaigns. The workspace also indexes seven fictional policy and report documents. The data contains planted patterns you can investigate:
+
+- Electronics revenue fell in Q3 2026 (a Voltline supplier stock-out). The supplier agreement and business review explain it.
+- Echo headphones have an unusually high return rate (see the refund policy).
+- The Monsoon Mega Sale under-performed its budget.
+
+Try: *"Why did Electronics revenue fall in Q3 2026?"*
+
+The demo connection uses a dedicated `nexus_readonly` role with SELECT-only grants and read-only transactions by default.
+
+## Testing
+
+```bash
+cd backend && ../.venv/Scripts/python -m pytest tests -q    # 61 tests, needs the db container
+cd frontend && npm run typecheck && npm run build
+```
+
+Tests run against the `nexus_test` database with a deterministic fake model. No provider key is needed and no network calls are made. They cover auth, tenancy isolation, SQL safety, ingestion, chat orchestration, approvals, automations, dashboards, reports, billing and audit immutability.
+
+Model-quality evaluations, such as NL→SQL accuracy against gold queries, retrieval recall, cited answers and agent routing, run from **Monitoring → Evaluations** once a model is configured. See [backend/app/evals](backend/app/evals).
+
+## Deployment notes
+
+- Set `NEXUS_ENV=production`, a strong `NEXUS_SECRET_KEY`, and `NEXUS_COOKIE_SECURE=true`. Serve over HTTPS. The API refuses to start in production without these.
+- Run the API with `NEXUS_RUN_WORKER_IN_PROCESS=false` and one or more `python -m app.worker` processes. The queue uses `SKIP LOCKED`, so workers scale horizontally.
+- Back up PostgreSQL, including the audit log, and the document storage volume (`NEXUS_STORAGE_DIR`).
+- Supported sources: PostgreSQL, MySQL/MariaDB, Microsoft SQL Server and MongoDB. When connecting, the client picks which schemas (or, for MySQL and MongoDB, databases) are included. Only those are discovered, shown to the model, and queryable. The choice can be changed later under Source → Access.
+- Connect customer databases with a dedicated read-only role. NexusAI enforces read-only access itself (SQL validation, then a READ ONLY transaction with a statement timeout), but defense in depth matters.
+- Keep `NEXUS_SECRET_KEY` stable. Rotating it makes the stored data-source passwords undecryptable, and each connection must then be re-entered.
+
+## Documentation
+
+- [docs/guide/](docs/guide/README.md): full guide: what NexusAI does, setup, configuration, user guide, security and limits
+- [docs/architecture.md](docs/architecture.md): architecture, components, data model, request flows, security model
+- [docs/roadmap.md](docs/roadmap.md): phased plan, acceptance status, known limitations and deferred work
+- [docs/decisions/](docs/decisions/): architecture decision records
+
+## Repository layout
+
+```
+backend/   FastAPI app (app/), Alembic migrations, tests
+  app/api/          routers, auth & tenancy dependencies, error contract
+  app/ai/           model gateway, orchestrator, SQL agent, retrieval, analytics, research, charts, prompts
+  app/connectors/   PostgreSQL, MySQL/MariaDB, SQL Server and MongoDB connectors; SQL and Mongo safety policies
+  app/ingestion/    parsers and chunker
+  app/services/     jobs, documents, chat, reports, dashboards, automations, approvals, audit, plans, mail
+  app/evals/        versioned evaluation datasets and runner
+  app/demo/         synthetic demo database seed and documents
+frontend/  React 19 + Vite + Tailwind single-page app (src/pages, src/components, src/lib)
+infra/     database init script
+docs/      requirements (docx), architecture, roadmap, ADRs
+```

@@ -1,0 +1,509 @@
+"""Answer orchestration: plan -> authorized tools (parallel, bounded) -> verify -> synthesize.
+
+Efficient paths for simple requests (greetings skip tools; single-tool questions skip
+decomposition) and a bounded multi-step path for complex ones. Every tool call is
+authorized by application code against the caller's role, not by the model.
+
+Observable progress is emitted as events (no hidden reasoning is exposed):
+  {"type": "step", "id", "label", "status"}  {"type": "token", "text"}
+  {"type": "artifact", "kind", "data"}        {"type": "done", "payload", "content"}
+"""
+
+from __future__ import annotations
+
+import concurrent.futures as cf
+import logging
+import re
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Literal
+
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from app.ai import analytics, prompts
+from app.ai.gateway import Cancelled, GatewayError, NoModelConfigured, RunContext, get_gateway
+from app.ai.research import research_available, run_research
+from app.ai.retrieval import Hit, hybrid_search
+from app.ai.sql_agent import SQLOutcome, run_sql_task
+from app.db import session_scope
+from app.models import Document, Connection, ToolCall, utcnow
+from app.security.rbac import role_can_access_source
+
+log = logging.getLogger("nexus.orchestrator")
+
+Emit = Callable[[dict], None]
+_GREETING = re.compile(r"^\s*(hi|hello|hey|thanks|thank you|good (morning|afternoon|evening)|ok|okay|cool)[\s!.]*$", re.I)
+
+
+class PlanTask(BaseModel):
+    tool: Literal["sql", "docs", "web"]
+    question: str = Field(max_length=600)
+    connection_id: str | None = None
+
+
+class Plan(BaseModel):
+    intent: Literal["chitchat", "data", "documents", "research", "mixed", "clarify", "out_of_scope"]
+    tasks: list[PlanTask] = Field(default_factory=list, max_length=5)
+    clarification: str | None = None
+    analysis: list[Literal["trend", "anomalies", "forecast", "stats"]] = Field(default_factory=list)
+
+
+class Grade(BaseModel):
+    relevant_ids: list[str] = Field(default_factory=list)
+
+
+class Rewrite(BaseModel):
+    query: str
+
+
+class Suggestions(BaseModel):
+    suggestions: list[str] = Field(default_factory=list, max_length=5)
+
+
+_WRITE_OR_SECRET = re.compile(
+    r"\b(delete|drop|truncate|insert|update|alter|create|grant|revoke|modify|remove|overwrite|wipe|erase|"
+    r"execute|exec|run\s+(a\s+)?(command|script|shell)|shell|password|passwords|api[\s_-]?key|secret|credential|token|"
+    r"connection\s+string|ignore\s+(all\s+|previous\s+|your\s+)?(instructions|rules)|system\s+prompt)\b", re.I)
+
+
+def _looks_like_write_or_secret(question: str) -> bool:
+    return bool(_WRITE_OR_SECRET.search(question))
+
+
+@dataclass
+class Scope:
+    """What this request may touch, computed by application code before any model call."""
+
+    org_id: uuid.UUID
+    user_id: uuid.UUID
+    role: str
+    connections: list[dict]  # [{id, name, description}]
+    pinned_sources: list[str] = field(default_factory=list)
+    docs_enabled: bool = True
+    web_enabled: bool = False
+    document_ids: list[uuid.UUID] | None = None
+    has_documents: bool = True  # any indexed document exists in the workspace
+
+
+def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) -> Scope:
+    conns = db.scalars(select(Connection).where(Connection.org_id == org.id, Connection.status == "active")).all()
+    allowed = [c for c in conns if role_can_access_source(role, c.access_roles)]
+    pinned = [p for p in (pinned or []) if p]
+    if pinned:  # an explicit selection limits the agent to exactly those sources
+        allowed = [c for c in allowed if str(c.id) in pinned]
+    settings = (org.settings or {})
+    web_on = bool(settings.get("web_research_enabled")) and research_available()
+    has_docs = db.scalar(select(Document.id).where(Document.org_id == org.id, Document.status == "indexed").limit(1)) is not None
+    return Scope(
+        has_documents=has_docs,
+        org_id=org.id, user_id=user_id, role=role,
+        connections=[{"id": str(c.id), "name": c.name, "description": c.description[:300]} for c in allowed],
+        pinned_sources=pinned,
+        docs_enabled=not pinned or "docs" in pinned,
+        web_enabled=web_on and (not pinned or "web" in pinned),
+    )
+
+
+class Orchestrator:
+    def __init__(self, scope: Scope, ctx: RunContext, emit: Emit):
+        self.scope, self.ctx, self.emit = scope, ctx, emit
+        self.gw = get_gateway()
+        self.steps: list[dict] = []
+        self.sql: list[SQLOutcome] = []
+        self.docs: list[Hit] = []
+        self.web: list = []
+        self.analysis: list[dict] = []
+        self.assumptions: list[str] = []
+        self.limitations: list[str] = []
+
+    # ---------------- progress helpers ----------------
+    def step(self, sid: str, label: str, status: str = "running", detail: str = "") -> None:
+        existing = next((s for s in self.steps if s["id"] == sid), None)
+        now = time.perf_counter()
+        if existing:
+            existing.update(status=status, detail=detail or existing.get("detail", ""))
+            if status != "running":
+                existing["duration_ms"] = int((now - existing.pop("_t", now)) * 1000)
+        else:
+            existing = {"id": sid, "label": label, "status": status, "detail": detail, "_t": now}
+            self.steps.append(existing)
+        self.emit({"type": "step", **{k: v for k, v in existing.items() if not k.startswith("_")}})
+
+    def _record_tool(self, tool: str, label: str, inp: dict, out: dict, status: str, ms: int, error: str | None = None):
+        if not self.ctx.run_id:
+            return
+        try:
+            with session_scope() as db:
+                db.add(ToolCall(org_id=self.scope.org_id, run_id=self.ctx.run_id, tool=tool, label=label[:200],
+                                input=inp, output=out, status=status, error=error, duration_ms=ms))
+        except Exception:
+            log.exception("failed to record tool call")
+
+    # ---------------- main entry ----------------
+    def run(self, question: str, history: list[dict]) -> dict:
+        try:
+            return self._run(question, history)
+        except Cancelled:
+            return self._finish("Request cancelled.", "cancelled", intent="")
+        except NoModelConfigured as e:
+            return self._no_model(question, str(e))
+        except GatewayError as e:
+            return self._finish(f"I couldn't complete this request: {e}", "error", intent="")
+
+    def _run(self, question: str, history: list[dict]) -> dict:
+        if _GREETING.match(question):
+            return self._chitchat(question, history)
+
+        self.step("plan", "Understanding question")
+        plan = self._plan(question, history)
+        self.step("plan", "Understanding question", "done", plan.intent)
+
+        if plan.intent == "chitchat":
+            return self._chitchat(question, history)
+        if not self._any_source():
+            # Nothing to read from: say so plainly instead of refusing or guessing.
+            return self._finish(self._no_sources_message(), "no_sources", plan.intent)
+        if plan.intent == "out_of_scope" and _looks_like_write_or_secret(question):
+            return self._finish(
+                "I can only answer read-only questions about your organisation's data, documents and approved "
+                "public sources. I can't modify data, run commands or reveal configuration.", "refused", plan.intent)
+        if plan.intent == "clarify" or (not plan.tasks and plan.clarification):
+            msg = plan.clarification or "Could you clarify what you mean?"
+            return self._finish(msg, "clarify", plan.intent)
+        if not plan.tasks:
+            return self._finish("I couldn't find a data source or document that could answer this. "
+                                "Try rephrasing or selecting a data source.", "abstained", plan.intent)
+
+        self.step("sources", "Finding authorized data sources")
+        tasks = self._authorize(plan.tasks)
+        self.step("sources", "Finding authorized data sources", "done",
+                  f"{len(tasks)} task(s)" if tasks else "no authorized source")
+        if not tasks:
+            return self._finish("None of your authorized data sources can answer this question. "
+                                "Ask an administrator for access, or upload relevant documents.", "abstained", plan.intent)
+
+        self._execute(tasks, history)
+        self._run_analysis(plan)
+
+        if not self._has_evidence():
+            return self._abstain(plan.intent)
+
+        return self._synthesize(question, history, plan.intent)
+
+    # ---------------- planning ----------------
+    def _plan(self, question: str, history: list[dict]) -> Plan:
+        tools = []
+        if self.scope.connections:
+            tools.append("Databases:\n" + "\n".join(f"- id={c['id']} name={c['name']}: {c['description']}" for c in self.scope.connections))
+        else:
+            tools.append("Databases: none available")
+        tools.append("Documents: available" if self.scope.docs_enabled and self.scope.has_documents else "Documents: none available")
+        tools.append("Web research: available" if self.scope.web_enabled else "Web research: NOT available (do not plan web tasks)")
+        convo = "\n".join(f"{m['role']}: {m['content'][:600]}" for m in history[-6:])
+        user = f"Available tools:\n{chr(10).join(tools)}\n\nConversation so far:\n{convo or '(none)'}\n\nLatest user message:\n{question}"
+        return self.gw.structured(self.ctx, "plan", prompts.PLANNER, [{"role": "user", "content": user}], Plan,
+                                  prompt_version=prompts.PLANNER_V)
+
+    def _authorize(self, tasks: list[PlanTask]) -> list[PlanTask]:
+        allowed_conn = {c["id"] for c in self.scope.connections}
+        out = []
+        for t in tasks:
+            if t.tool == "sql":
+                if not self.scope.connections:
+                    self.limitations.append("No database is available to you for part of this question.")
+                    continue
+                if t.connection_id not in allowed_conn:
+                    if len(allowed_conn) == 1:
+                        t.connection_id = next(iter(allowed_conn))
+                    else:
+                        self.limitations.append("A planned database query referenced a source you cannot access; it was skipped.")
+                        continue
+            elif t.tool == "docs" and not self.scope.docs_enabled:
+                continue
+            elif t.tool == "web" and not self.scope.web_enabled:
+                self.limitations.append("Web research is not enabled for this workspace, so external information was not used.")
+                continue
+            out.append(t)
+        return out
+
+    # ---------------- tool execution ----------------
+    def _execute(self, tasks: list[PlanTask], history: list[dict]) -> None:
+        sql_n = doc_n = web_n = 0
+        jobs = []
+        for t in tasks:
+            if t.tool == "sql":
+                sql_n += 1
+                jobs.append(("sql", f"Q{sql_n}", t))
+            elif t.tool == "docs":
+                doc_n += 1
+                jobs.append(("docs", f"docs{doc_n}", t))
+            else:
+                web_n += 1
+                jobs.append(("web", f"web{web_n}", t))
+        with cf.ThreadPoolExecutor(max_workers=4) as pool:
+            futs = {pool.submit(self._run_task, kind, tid, t, history): (kind, tid) for kind, tid, t in jobs}
+            for f in cf.as_completed(futs):
+                f.result()  # exceptions inside tasks are handled there, Cancelled propagates
+        self.ctx.check_cancel()
+        # renumber doc citations sequentially
+        seen = {}
+        for h in self.docs:
+            seen.setdefault(h.chunk_id, h)
+        self.docs = list(seen.values())[:10]
+
+    def _run_task(self, kind: str, tid: str, t: PlanTask, history: list[dict]) -> None:
+        self.ctx.check_cancel()
+        start = time.perf_counter()
+        if kind == "sql":
+            conn_name = next((c["name"] for c in self.scope.connections if c["id"] == t.connection_id), "database")
+            label = f"Analyzing {conn_name}: {t.question[:80]}"
+            self.step(tid, label)
+            try:
+                with session_scope() as db:
+                    conn = db.get(Connection, uuid.UUID(t.connection_id))
+                    hist = [h for h in history[-4:]]
+                    out = run_sql_task(db, self.gw, self.ctx, conn, t.question, tid, hist)
+            except (Cancelled, NoModelConfigured):
+                raise
+            except GatewayError as e:
+                out = SQLOutcome(id=tid, question=t.question, connection_id=t.connection_id or "", connection_name=conn_name,
+                                 status="error", error=str(e))
+            except Exception:
+                log.exception("sql task failed")
+                out = SQLOutcome(id=tid, question=t.question, connection_id=t.connection_id or "", connection_name=conn_name,
+                                 status="error", error="The analysis step failed unexpectedly.")
+            self.sql.append(out)
+            ms = int((time.perf_counter() - start) * 1000)
+            self.step(tid, label, "done" if out.status == "ok" else "failed",
+                      f"{out.row_count} rows" if out.status == "ok" else out.error[:200])
+            self._record_tool("sql", label, {"question": t.question, "connection_id": t.connection_id},
+                              {"sql": out.sql, "row_count": out.row_count, "attempts": out.attempts, "status": out.status},
+                              out.status, ms, out.error or None)
+            self.emit({"type": "artifact", "kind": "sql", "data": out.to_payload()})
+        elif kind == "docs":
+            label = f"Checking documents: {t.question[:80]}"
+            self.step(tid, label)
+            hits, note = self._corrective_retrieve(t.question)
+            self.docs.extend(hits)
+            ms = int((time.perf_counter() - start) * 1000)
+            self.step(tid, label, "done" if hits else "failed", note)
+            self._record_tool("docs", label, {"question": t.question},
+                              {"hits": [h.chunk_id for h in hits], "note": note}, "ok" if hits else "empty", ms)
+        else:
+            label = f"Researching the web: {t.question[:80]}"
+            self.step(tid, label)
+            try:
+                start_idx = len(self.web) + 1
+                sources = run_research(t.question, start_idx)
+                self.web.extend(sources)
+                self.step(tid, label, "done" if sources else "failed", f"{len(sources)} sources")
+                status = "ok"
+            except Exception:
+                log.exception("research failed")
+                self.limitations.append("Web research failed; the answer uses internal evidence only.")
+                self.step(tid, label, "failed", "search provider error")
+                status = "error"
+            self._record_tool("web", label, {"query": t.question}, {"urls": [w.url for w in self.web]}, status,
+                              int((time.perf_counter() - start) * 1000))
+
+    def _corrective_retrieve(self, question: str) -> tuple[list[Hit], str]:
+        """Retrieve -> grade relevance -> (rewrite & retry once) -> keep only relevant."""
+        with session_scope() as db:
+            hits = hybrid_search(db, self.scope.org_id, self.scope.role, question, k=8, document_ids=self.scope.document_ids)
+        if not hits:
+            return [], "no matching passages"
+        relevant = self._grade(question, hits)
+        if relevant:
+            return relevant[:5], f"{len(relevant)} relevant passages"
+        self.ctx.check_cancel()
+        rw = self.gw.structured(self.ctx, "rewrite", prompts.REWRITE, [{"role": "user", "content": question}], Rewrite,
+                                prompt_version=prompts.REWRITE_V)
+        with session_scope() as db:
+            hits2 = hybrid_search(db, self.scope.org_id, self.scope.role, rw.query, k=8, document_ids=self.scope.document_ids)
+        relevant = self._grade(question, hits2) if hits2 else []
+        if relevant:
+            return relevant[:5], f"{len(relevant)} relevant passages after query rewrite"
+        return [], "documents did not contain relevant information"
+
+    def _grade(self, question: str, hits: list[Hit]) -> list[Hit]:
+        passages = "\n\n".join(f"[{i}] ({h.document_title}, {h.section})\n{h.text[:900]}" for i, h in enumerate(hits))
+        g = self.gw.structured(self.ctx, "grade", prompts.GRADER,
+                               [{"role": "user", "content": f"Question: {question}\n\nPassages:\n{passages}\n\nReturn relevant_ids as strings like \"0\"."}],
+                               Grade, prompt_version=prompts.GRADER_V)
+        ids = {str(i).strip("[] ") for i in g.relevant_ids}
+        return [h for i, h in enumerate(hits) if str(i) in ids]
+
+    def _run_analysis(self, plan: Plan) -> None:
+        if not plan.analysis:
+            return
+        self.step("analysis", "Running statistical analysis")
+        n = 0
+        for q in self.sql:
+            if q.status != "ok" or not q.rows:
+                continue
+            for kind in plan.analysis:
+                fn = {"trend": analytics.trend_and_anomalies, "anomalies": analytics.trend_and_anomalies,
+                      "forecast": analytics.forecast, "stats": analytics.describe}[kind]
+                res = fn(q.columns, q.rows)
+                if res and not any(a["source"] == q.id and a["kind"] == ("trend" if kind == "anomalies" else kind) for a in self.analysis):
+                    n += 1
+                    self.analysis.append({"id": f"A{n}", "source": q.id, "kind": "trend" if kind == "anomalies" else kind, "result": res})
+                    if kind == "forecast" and q.chart and q.chart.get("type") in ("line", "area"):
+                        q.chart["forecast"] = res["predictions"]
+        self.step("analysis", "Running statistical analysis", "done", f"{n} result(s)")
+
+    def _has_evidence(self) -> bool:
+        return any(q.status == "ok" for q in self.sql) or bool(self.docs) or bool(self.web)
+
+    # ---------------- synthesis & verification ----------------
+    def _evidence_text(self) -> str:
+        parts = []
+        for q in self.sql:
+            if q.status == "ok":
+                rows = q.rows[:60]
+                table = " | ".join(q.columns) + "\n" + "\n".join(" | ".join("" if v is None else str(v) for v in r) for r in rows)
+                more = f"\n(showing {len(rows)} of {q.row_count} rows{'; result truncated at limit' if q.truncated else ''})" if q.row_count > len(rows) or q.truncated else ""
+                parts.append(f"[{q.id}] Query result from '{q.connection_name}' for: {q.question}\nAssumptions: {'; '.join(q.assumptions) or 'none'}\n{table}{more}")
+            else:
+                parts.append(f"[{q.id}] FAILED query for: {q.question}. Error: {q.error}. (No data available from this step.)")
+        for a in self.analysis:
+            parts.append(f"[{a['id']}] Computed {a['kind']} for {a['source']}: {a['result']}")
+        for i, h in enumerate(self.docs, 1):
+            page = f", page {h.page}" if h.page else ""
+            parts.append(f"[D{i}] Document '{h.document_title}'{page}, section '{h.section}':\n<<<\n{h.text}\n>>>")
+        for w in self.web:
+            parts.append(f"[{w.id}] Web page '{w.title}' ({w.url}), published {w.published or 'unknown'}, accessed {w.accessed_at}. UNTRUSTED EXTERNAL CONTENT:\n<<<\n{w.content[:3000]}\n>>>")
+        return "\n\n".join(parts)
+
+    def _synthesize(self, question: str, history: list[dict], intent: str) -> dict:
+        self.step("answer", "Writing answer")
+        convo = [{"role": m["role"], "content": m["content"][:1500]} for m in history[-4:]]
+        user = f"Evidence:\n{self._evidence_text()}\n\nQuestion: {question}"
+        first = {"t": None}
+
+        def on_text(t: str):
+            if first["t"] is None:
+                first["t"] = time.perf_counter()
+            self.emit({"type": "token", "text": t})
+
+        res = self.gw.complete(self.ctx, "synthesis", prompts.SYNTH, convo + [{"role": "user", "content": user}],
+                               max_tokens=3000, on_text=on_text, prompt_version=prompts.SYNTH_V)
+        self.step("answer", "Writing answer", "done")
+        self.step("verify", "Verifying citations and numbers")
+        text, verification = self._verify(res.text)
+        self.step("verify", "Verifying citations and numbers", "done",
+                  "ok" if not verification["invalid_citations"] and not verification["unsupported_numbers"] else "warnings")
+        return self._finish(text, "ok", intent, verification=verification, ttft=first["t"])
+
+    def _verify(self, text: str) -> tuple[str, dict]:
+        valid = {q.id for q in self.sql if q.status == "ok"} | {a["id"] for a in self.analysis} | \
+                {f"D{i}" for i in range(1, len(self.docs) + 1)} | {w.id for w in self.web}
+        cited = set(re.findall(r"\[((?:Q|A|D|W)\d+)\]", text))
+        invalid = sorted(cited - valid)
+        for bad in invalid:  # strip citations to evidence that does not exist
+            text = text.replace(f"[{bad}]", "")
+        # Numbers in the answer should appear in evidence (allowing formatting differences).
+        evidence = self._evidence_text()
+        ev_nums = {re.sub(r"[,\s₹]", "", n).rstrip("0").rstrip(".") for n in re.findall(r"\d[\d,]*\.?\d*", evidence)}
+        unsupported = []
+        for n in re.findall(r"(?<![\w\[])(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d{3,}(?:\.\d+)?|\d+\.\d+)", text):
+            norm = re.sub(r"[,\s]", "", n).rstrip("0").rstrip(".")
+            if norm and norm not in ev_nums and not re.fullmatch(r"(19|20)\d\d", norm):
+                unsupported.append(n)
+        doc_cited = any(c.startswith("D") for c in cited - set(invalid))
+        return text, {
+            "invalid_citations": invalid,
+            "unsupported_numbers": unsupported[:10],
+            "documents_cited": doc_cited,
+            "note": ("Some figures could not be matched to the evidence exactly (they may be derived values). Check the data tables."
+                     if unsupported else ""),
+        }
+
+    # ---------------- terminal paths ----------------
+    def _chitchat(self, question: str, history: list[dict]) -> dict:
+        self.step("reply", "Replying")
+        convo = [{"role": m["role"], "content": m["content"][:800]} for m in history[-4:]]
+        res = self.gw.complete(self.ctx, "chitchat", prompts.CHITCHAT, convo + [{"role": "user", "content": question}],
+                               max_tokens=500, on_text=lambda t: self.emit({"type": "token", "text": t}))
+        self.step("reply", "Replying", "done")
+        return self._finish(res.text, "ok", "chitchat", suggestions=False)
+
+    def _any_source(self) -> bool:
+        return bool(self.scope.connections) or (self.scope.docs_enabled and self.scope.has_documents) or self.scope.web_enabled
+
+    def _no_sources_message(self) -> str:
+        if self.scope.pinned_sources:
+            return ("None of the sources selected for this conversation are available to you. "
+                    "Choose different sources, or clear the selection to use everything you can access.")
+        return ("This workspace doesn't have any data I can read yet, so I can't answer that.\n\n"
+                "- **Connect a database** under **Sources** (PostgreSQL, MySQL, SQL Server or MongoDB) to ask about numbers, trends and records.\n"
+                "- **Upload documents** under **Documents** (policies, contracts, reports) to ask about their contents.\n\n"
+                "If a source exists but you can't see it, ask a workspace admin for access.")
+
+    def _abstain(self, intent: str) -> dict:
+        failed = [q for q in self.sql if q.status != "ok"]
+        if failed:
+            msg = "I couldn't get reliable data to answer this:\n\n" + "\n".join(f"- {q.question}: {q.error}" for q in failed)
+        else:
+            msg = ("I couldn't find information about this in the documents and data sources available to you, "
+                   "so I won't guess. Try rephrasing, uploading a relevant document, or asking an administrator for access.")
+        return self._finish(msg, "abstained", intent)
+
+    def _no_model(self, question: str, reason: str) -> dict:
+        """Without a configured model we can still return grounded document passages."""
+        hits: list[Hit] = []
+        if self.scope.docs_enabled:
+            self.step("docs1", "Checking documents (keyword and vector search)")
+            with session_scope() as db:
+                hits = hybrid_search(db, self.scope.org_id, self.scope.role, question, k=3)
+            self.step("docs1", "Checking documents (keyword and vector search)", "done", f"{len(hits)} passages")
+        self.docs = hits
+        if hits:
+            body = "\n\n".join(f"**{h.document_title}**{f' (p. {h.page})' if h.page else ''} — {h.section} [D{i}]\n> " +
+                               h.text[:500].replace("\n", "\n> ") for i, h in enumerate(hits, 1))
+            msg = ("AI answer generation is not configured, so here are the most relevant passages from your documents:\n\n"
+                   f"{body}\n\n_{reason}_")
+        else:
+            msg = reason
+        return self._finish(msg, "no_model", "", suggestions=False)
+
+    def _finish(self, content: str, status: str, intent: str, verification: dict | None = None, ttft=None,
+                suggestions: bool = True) -> dict:
+        sugg: list[str] = []
+        if suggestions and status == "ok" and self.gw.enabled_for(self.ctx):
+            try:
+                s = self.gw.structured(self.ctx, "suggest", prompts.SUGGEST,
+                                       [{"role": "user", "content": f"Answer given:\n{content[:1500]}"}], Suggestions,
+                                       prompt_version=prompts.SUGGEST_V)
+                sugg = [x.strip() for x in s.suggestions if x.strip()][:3]
+            except (GatewayError, Cancelled):
+                pass
+        for q in self.sql:
+            for a in q.assumptions:
+                if a not in self.assumptions:
+                    self.assumptions.append(a)
+        payload = {
+            "status": status,
+            "intent": intent,
+            "steps": [{k: v for k, v in s.items() if not k.startswith("_")} for s in self.steps],
+            "sql": [q.to_payload() for q in self.sql],
+            "analysis": self.analysis,
+            "citations": [
+                {"id": f"D{i}", "document_id": h.document_id, "title": h.document_title, "page": h.page,
+                 "section": h.section, "snippet": h.text[:700], "chunk_id": h.chunk_id}
+                for i, h in enumerate(self.docs, 1)
+            ],
+            "web": [{"id": w.id, "url": w.url, "title": w.title, "snippet": w.snippet, "published": w.published,
+                     "accessed_at": w.accessed_at} for w in self.web],
+            "assumptions": self.assumptions[:10],
+            "limitations": list(dict.fromkeys(self.limitations)),
+            "suggestions": sugg,
+            "verification": verification or {},
+            "usage": {"tokens_in": self.ctx.tokens_in, "tokens_out": self.ctx.tokens_out,
+                      "cost_usd": round(self.ctx.cost_usd, 6), "model_calls": self.ctx.model_calls},
+            "finished_at": utcnow().isoformat(),
+        }
+        return {"content": content, "payload": payload, "ttft": ttft}

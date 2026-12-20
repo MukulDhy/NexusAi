@@ -1,0 +1,231 @@
+"""Natural language -> SQL with schema retrieval, policy validation, bounded execution and
+bounded repair. Never fabricates results: on failure it returns a structured error."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import time
+import uuid
+from dataclasses import dataclass, field
+
+from pydantic import BaseModel, Field
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.ai import prompts
+from app.ai.charts import build_chart
+from app.ai.gateway import Gateway, RunContext
+from app.config import get_settings
+from app.connectors.base import ConnectorError, build_connector
+from app.connectors.policy import validate_for
+from app.connectors.sql_safety import SQLPolicyError, allowed_schema_map
+from app.models import Connection, SemanticNote
+from app.services.connections import latest_snapshot
+
+
+class ChartHint(BaseModel):
+    type: str | None = None
+
+
+class SQLDraft(BaseModel):
+    answerable: bool = True
+    reason: str = ""
+    sql: str = ""
+    assumptions: list[str] = Field(default_factory=list)
+    chart: ChartHint = Field(default_factory=ChartHint)
+
+
+class MongoDraft(BaseModel):
+    answerable: bool = True
+    reason: str = ""
+    query: dict = Field(default_factory=dict)
+    assumptions: list[str] = Field(default_factory=list)
+    chart: ChartHint = Field(default_factory=ChartHint)
+
+
+@dataclass
+class SQLOutcome:
+    id: str
+    question: str
+    connection_id: str
+    connection_name: str
+    status: str = "pending"  # ok | error | unanswerable
+    sql: str = ""
+    assumptions: list[str] = field(default_factory=list)
+    error: str = ""
+    attempts: int = 0
+    columns: list[str] = field(default_factory=list)
+    rows: list[list] = field(default_factory=list)
+    row_count: int = 0
+    truncated: bool = False
+    duration_ms: int = 0
+    chart: dict | None = None
+    tables: list[str] = field(default_factory=list)
+
+    def to_payload(self, max_rows: int = 200) -> dict:
+        return {
+            "id": self.id, "question": self.question, "connection_id": self.connection_id,
+            "connection_name": self.connection_name, "status": self.status, "sql": self.sql,
+            "assumptions": self.assumptions, "error": self.error, "attempts": self.attempts,
+            "columns": self.columns, "rows": self.rows[:max_rows], "row_count": self.row_count,
+            "truncated": self.truncated or self.row_count > max_rows, "duration_ms": self.duration_ms,
+            "chart": self.chart, "tables": self.tables,
+        }
+
+
+_TOKEN = re.compile(r"[a-z0-9]+")
+
+
+def _tokens(s: str) -> set[str]:
+    out = set()
+    for w in _TOKEN.findall(s.lower()):
+        out.add(w)
+        if w.endswith("s") and len(w) > 3:
+            out.add(w[:-1])
+    return out
+
+
+def select_tables(question: str, tables: list[dict], notes: list[SemanticNote], limit: int = 12) -> list[dict]:
+    """Schema retrieval: keep prompts small and focused for large schemas."""
+    if len(tables) <= limit:
+        return tables
+    q = _tokens(question) | {t for n in notes if n.kind == "metric" and n.target.lower() in question.lower()
+                             for t in _tokens(n.sql_hint + " " + n.description)}
+    scored = []
+    for t in tables:
+        words = _tokens(t["name"] + " " + t.get("description", "") + " " +
+                        " ".join(c["name"] + " " + c.get("description", "") for c in t["columns"]))
+        scored.append((len(q & words) + (3 if _tokens(t["name"]) & q else 0), t))
+    scored.sort(key=lambda x: -x[0])
+    chosen = [t for s, t in scored[:limit // 2] if s > 0] or [t for _, t in scored[:limit // 2]]
+    names = {(t["schema"], t["name"]) for t in chosen}
+    for t in list(chosen):  # add FK neighbours so joins are possible
+        for fk in t.get("foreign_keys", []):
+            names.add((fk["ref_schema"], fk["ref_table"]))
+    for t in tables:
+        for fk in t.get("foreign_keys", []):
+            if (fk["ref_schema"], fk["ref_table"]) in {(c["schema"], c["name"]) for c in chosen}:
+                names.add((t["schema"], t["name"]))
+    return [t for t in tables if (t["schema"], t["name"]) in names][:limit * 2]
+
+
+def render_schema(tables: list[dict], schema_map: dict, notes: list[SemanticNote]) -> str:
+    desc = {n.target: n.description for n in notes if n.kind in ("table", "column")}
+    lines = []
+    for t in tables:
+        fq = f"{t['schema']}.{t['name']}"
+        allowed_cols = schema_map.get(t["schema"], {}).get(t["name"])
+        if not allowed_cols:
+            continue
+        tdesc = desc.get(fq) or t.get("description") or ""
+        lines.append(f"TABLE {fq}" + (f"  -- {tdesc}" if tdesc else "") +
+                     (f"  (~{t['row_estimate']} rows)" if t.get("row_estimate") else ""))
+        for c in t["columns"]:
+            if c["name"] not in allowed_cols:
+                continue
+            cdesc = desc.get(f"{fq}.{c['name']}") or c.get("description") or ""
+            pk = " PK" if c.get("pk") else ""
+            lines.append(f"  {c['name']} {c['type']}{pk}" + (f"  -- {cdesc}" if cdesc else ""))
+        for fk in t.get("foreign_keys", []):
+            lines.append(f"  FK ({', '.join(fk['columns'])}) -> {fk['ref_schema']}.{fk['ref_table']}({', '.join(fk['ref_columns'])})")
+    return "\n".join(lines)
+
+
+def render_glossary(notes: list[SemanticNote]) -> str:
+    metrics = [n for n in notes if n.kind == "metric"]
+    if not metrics:
+        return "(none defined)"
+    return "\n".join(f"- {n.target}: {n.description}" + (f" SQL hint: {n.sql_hint}" if n.sql_hint else "") for n in metrics)
+
+
+def run_sql_task(
+    db: Session, gw: Gateway, ctx: RunContext, conn: Connection, question: str, task_id: str,
+    history: list[dict] | None = None,
+) -> SQLOutcome:
+    s = get_settings()
+    out = SQLOutcome(id=task_id, question=question, connection_id=str(conn.id), connection_name=conn.name)
+    snap = latest_snapshot(db, conn.id)
+    if not snap:
+        out.status, out.error = "error", "This data source has no schema yet. Refresh its metadata first."
+        return out
+    schema_map = allowed_schema_map(snap.schema["tables"], conn.allowed)
+    notes = db.scalars(select(SemanticNote).where(
+        SemanticNote.org_id == conn.org_id,
+        or_(SemanticNote.connection_id == conn.id, SemanticNote.connection_id.is_(None)))).all()
+    tables = select_tables(question, snap.schema["tables"], notes)
+    connector = build_connector(conn)
+    mongo = connector.query_language == "mongo"
+    if mongo:
+        system = prompts.MONGO.format(today=dt.date.today().isoformat(), schema=render_schema(tables, schema_map, notes),
+                                      glossary=render_glossary(notes))
+        draft_model, prompt_version = MongoDraft, prompts.MONGO_V
+    else:
+        dialect_name, dialect_rules = prompts.SQL_DIALECTS[connector.dialect]
+        system = prompts.SQL.format(
+            today=dt.date.today().isoformat(), schema=render_schema(tables, schema_map, notes),
+            glossary=render_glossary(notes), dialect_name=dialect_name, dialect_rules=dialect_rules,
+        )
+        draft_model, prompt_version = SQLDraft, prompts.SQL_V
+    msgs = []
+    for h in (history or [])[-4:]:
+        msgs.append(h)
+    msgs.append({"role": "user", "content": f"Question: {question}"})
+    max_attempts = 1 + s.sql_repair_attempts
+    draft = None
+    for attempt in range(1, max_attempts + 1):
+        ctx.check_cancel()
+        out.attempts = attempt
+        draft = gw.structured(ctx, "sql", system, msgs, draft_model, prompt_version=prompt_version)
+        if not draft.answerable:
+            out.status, out.error, out.assumptions = "unanswerable", draft.reason or "The data source cannot answer this.", draft.assumptions
+            return out
+        out.sql = json.dumps(draft.query) if mongo else draft.sql.strip().rstrip(";")
+        out.assumptions = draft.assumptions
+        try:
+            vq = validate_for(conn, out.sql, snap.schema["tables"], max_rows=s.sql_max_rows)
+            out.sql, out.tables = vq.original, vq.tables
+            res = connector.execute(vq.sql, max_rows=s.sql_max_rows, timeout_ms=s.sql_statement_timeout_ms)
+        except SQLPolicyError as e:
+            err = f"Policy violation: {e}"
+        except ConnectorError as e:
+            if not e.sql_error:
+                out.status, out.error = "error", str(e)
+                return out
+            err = str(e)
+        else:
+            out.status, out.columns, out.rows = "ok", res.columns, res.rows
+            out.row_count, out.truncated, out.duration_ms = res.row_count, res.truncated, res.duration_ms
+            out.chart = build_chart(res.columns, res.rows, draft.chart.type if draft.chart else None, question)
+            return out
+        out.error = err
+        msgs = msgs + [
+            {"role": "assistant", "content": draft.model_dump_json()},
+            {"role": "user", "content": prompts.SQL_REPAIR.format(sql=out.sql, error=err)},
+        ]
+    out.status = "error"
+    out.error = f"The query could not be completed after {max_attempts} attempts. Last error: {out.error}"
+    return out
+
+
+def execute_saved_sql(conn: Connection, db: Session, sql: str) -> dict:
+    """Re-run a saved query (dashboards, reports) through the same policy gate."""
+    s = get_settings()
+    snap = latest_snapshot(db, conn.id)
+    if not snap:
+        raise ConnectorError("The data source has no schema yet.")
+    vq = validate_for(conn, sql, snap.schema["tables"], max_rows=s.sql_max_rows)
+    t0 = time.perf_counter()
+    res = build_connector(conn).execute(vq.sql, max_rows=s.sql_max_rows, timeout_ms=s.sql_statement_timeout_ms)
+    d = res.to_dict()
+    d["sql"] = vq.sql  # the policy-rewritten statement that actually ran
+    d["duration_ms"] = int((time.perf_counter() - t0) * 1000)
+    return d
+
+
+def new_task_id(prefix: str, n: int) -> str:
+    return f"{prefix}{n}"
+
+
+_ = uuid  # keep import for type hints in callers
