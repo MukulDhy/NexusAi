@@ -70,6 +70,10 @@ class Settings(BaseSettings):
     # Embeddings: "hash" (offline, lexical feature-hashing), "openai:<model>", "compat:<model>"
     embedding_model: str = "hash"
     llm_timeout_s: float = 60.0
+    # Users add their own provider keys in Settings → AI keys. Ollama needs a server address; when this is on,
+    # a user can point it at any http(s) address the API server can reach. Turn off on shared deployments
+    # where the API server can reach internal services that users must not probe.
+    ai_allow_custom_base_urls: bool = True
 
     # --- Web research (optional) ---
     search_provider: str = Field(default="", pattern="^(|tavily|brave|searxng)$")

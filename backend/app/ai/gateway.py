@@ -58,9 +58,8 @@ class GatewayError(Exception):
 class NoModelConfigured(GatewayError):
     def __init__(self):
         super().__init__(
-            "No AI model is configured. An administrator must set a provider key "
-            "(e.g. NEXUS_ANTHROPIC_API_KEY, NEXUS_OPENAI_API_KEY or NEXUS_COMPAT_BASE_URL) "
-            "and NEXUS_MODEL_FAST / NEXUS_MODEL_SMART."
+            "No AI model is set up for you yet. Add your API key (Claude, OpenAI, Gemini, OpenRouter or Ollama) "
+            "in Settings → AI keys."
         )
 
 
@@ -172,11 +171,15 @@ class AnthropicProvider:
 class OpenAICompatProvider:
     """OpenAI Chat Completions wire format: OpenAI itself, Ollama, vLLM, LM Studio, Groq..."""
 
-    def __init__(self, name: str, base_url: str, api_key: str, timeout: float):
+    def __init__(self, name: str, base_url: str, api_key: str, timeout: float, *,
+                 usage_in_stream: bool = True, json_format: bool = True, extra_headers: dict | None = None):
         self.name = name
         self.base_url = base_url.rstrip("/")
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self.headers.update(extra_headers or {})
         self.timeout = timeout
+        self.usage_in_stream = usage_in_stream
+        self.json_format = json_format
 
     def complete(self, model, system, messages, *, max_tokens, effort, json_mode, on_text, cancel) -> LLMResult:
         body = {
@@ -184,9 +187,10 @@ class OpenAICompatProvider:
             "messages": [{"role": "system", "content": system}, *messages],
             "max_tokens": max_tokens,
             "stream": True,
-            "stream_options": {"include_usage": True},
         }
-        if json_mode:
+        if self.usage_in_stream:
+            body["stream_options"] = {"include_usage": True}
+        if json_mode and self.json_format:
             body["response_format"] = {"type": "json_object"}
         start = time.perf_counter()
         ttft = None
@@ -232,6 +236,102 @@ class OpenAICompatProvider:
 
 
 # --------------------------------------------------------------------------------------
+# Per-user provider keys
+# --------------------------------------------------------------------------------------
+
+# Providers a user can add a key for in the dashboard. Suggested models are only defaults for the form;
+# any model id the provider accepts can be used.
+PROVIDER_CATALOG: dict[str, dict] = {
+    "anthropic": {"label": "Claude (Anthropic)", "needs_key": True, "base_url": "https://api.anthropic.com",
+                  "custom_base_url": False, "fast": "claude-haiku-5-5", "smart": "claude-opus-5-5",
+                  "key_url": "https://console.anthropic.com/settings/keys"},
+    "openai": {"label": "OpenAI", "needs_key": True, "base_url": "https://api.openai.com/v1",
+               "custom_base_url": False, "fast": "", "smart": "", "key_url": "https://platform.openai.com/api-keys"},
+    "gemini": {"label": "Google Gemini", "needs_key": True,
+               "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+               "custom_base_url": False, "fast": "", "smart": "", "key_url": "https://aistudio.google.com/apikey"},
+    "openrouter": {"label": "OpenRouter", "needs_key": True, "base_url": "https://openrouter.ai/api/v1",
+                   "custom_base_url": False, "fast": "", "smart": "", "key_url": "https://openrouter.ai/keys"},
+    "ollama": {"label": "Ollama (self-hosted)", "needs_key": False, "base_url": "http://localhost:11434/v1",
+               "custom_base_url": True, "fast": "", "smart": "", "key_url": "https://ollama.com/download"},
+}
+
+
+def build_provider(provider: str, api_key: str, base_url: str = "", timeout: float | None = None) -> Provider:
+    """Create a provider adapter from a user's saved settings."""
+    info = PROVIDER_CATALOG.get(provider)
+    if not info:
+        raise GatewayError(f"Unknown AI provider '{provider}'.")
+    timeout = timeout or get_settings().llm_timeout_s
+    url = (base_url if info["custom_base_url"] and base_url else info["base_url"]).rstrip("/")
+    if provider == "anthropic":
+        return AnthropicProvider(api_key, timeout)
+    if provider == "gemini":
+        return OpenAICompatProvider("gemini", url, api_key, timeout, usage_in_stream=False, json_format=False)
+    if provider == "openrouter":
+        return OpenAICompatProvider("openrouter", url, api_key, timeout, extra_headers={"X-Title": "NexusAI"})
+    return OpenAICompatProvider(provider, url, api_key, timeout)
+
+
+def list_provider_models(provider: str, api_key: str, base_url: str = "") -> list[str]:
+    """Ask the provider which models this key can use. Doubles as a key check (raises GatewayError)."""
+    info = PROVIDER_CATALOG.get(provider)
+    if not info:
+        raise GatewayError(f"Unknown AI provider '{provider}'.")
+    url = (base_url if info["custom_base_url"] and base_url else info["base_url"]).rstrip("/")
+    try:
+        if provider == "anthropic":
+            r = httpx.get(f"{url}/v1/models", params={"limit": 100}, timeout=15,
+                          headers={"x-api-key": api_key, "anthropic-version": "2023-06-01"})
+        else:
+            r = httpx.get(f"{url}/models", timeout=15, headers={"Authorization": f"Bearer {api_key}"} if api_key else {})
+    except httpx.HTTPError:
+        raise GatewayError("Could not reach the AI provider. Check the address and your network.", transient=True) from None
+    if r.status_code in (401, 403):
+        raise GatewayError("The provider rejected this API key.")
+    if r.status_code >= 400:
+        raise GatewayError(f"The AI provider returned an error ({r.status_code}).")
+    try:
+        data = r.json().get("data") or r.json().get("models") or []
+    except ValueError:
+        raise GatewayError("The provider's reply was not understood. Check the address.") from None
+    ids = []
+    for m in data:
+        mid = str(m.get("id") or m.get("name") or "") if isinstance(m, dict) else ""
+        mid = mid.removeprefix("models/")
+        if mid and len(mid) <= 200:
+            ids.append(mid)
+    return sorted(set(ids))[:500]
+
+
+@dataclass
+class UserRoute:
+    provider: Provider
+    fast: str
+    smart: str
+
+
+def load_user_route(user_id: uuid.UUID | None) -> UserRoute | None:
+    """The user's active personal provider, if they saved one. Keys never leave this process."""
+    if user_id is None:
+        return None
+    from sqlalchemy import select
+
+    from app.db import session_scope
+    from app.models import UserAIKey
+    from app.security.crypto import decrypt_secret
+
+    with session_scope() as db:
+        row = db.scalar(select(UserAIKey).where(UserAIKey.user_id == user_id, UserAIKey.is_active.is_(True)))
+        if not row or not (row.model_smart or row.model_fast):
+            return None
+        key = decrypt_secret(row.secret_encrypted).get("api_key", "")
+        smart = row.model_smart or row.model_fast
+        fast = row.model_fast or row.model_smart
+        return UserRoute(build_provider(row.provider, key, row.base_url), fast, smart)
+
+
+# --------------------------------------------------------------------------------------
 # Run context (metering, cancellation) and the gateway
 # --------------------------------------------------------------------------------------
 
@@ -242,12 +342,20 @@ class RunContext:
     run_id: uuid.UUID | None = None
     cancel: threading.Event = field(default_factory=threading.Event)
     org_ai_settings: dict = field(default_factory=dict)
+    # The person the work is done for. Their own provider key, if saved, is used for every call.
+    user_id: uuid.UUID | None = None
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float = 0.0
     model_calls: int = 0
     max_model_calls: int = 16  # execution budget per run
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    _route: object = None  # UserRoute | False (looked up, none) | None (not looked up yet)
+
+    def user_route(self) -> UserRoute | None:
+        if self._route is None:
+            self._route = load_user_route(self.user_id) or False
+        return self._route or None
 
     def check_cancel(self) -> None:
         if self.cancel.is_set():
@@ -306,6 +414,9 @@ class Gateway:
     def enabled(self) -> bool:
         return bool(self.defaults) and bool(self.providers)
 
+    def enabled_for(self, ctx: "RunContext | None") -> bool:
+        return (ctx is not None and ctx.user_route() is not None) or self.enabled
+
     def available_models(self) -> list[str]:
         return list(self._models)
 
@@ -345,14 +456,23 @@ class Gateway:
             if ctx.model_calls >= ctx.max_model_calls:
                 raise GatewayError("This request exceeded its model-call budget.")
             ctx.model_calls += 1
-        prov, model, choice = self.resolve(task, ctx.org_ai_settings)
         effort = "low" if task not in ("sql", "synthesis", "report", "analysis") else "medium"
-        attempts = [(prov, model, choice)]
-        fb = self._fallback_for(choice)
-        if fb:
-            p2, _, m2 = fb.partition(":")
-            if p2 in self.providers:
-                attempts.append((self.providers[p2], m2, fb))
+        route = ctx.user_route()
+        if route is not None:
+            # The user's own key: the chosen tier first, then their other model on a transient failure.
+            smart_task = task in ("sql", "synthesis", "report", "smart", "analysis")
+            first, second = (route.smart, route.fast) if smart_task else (route.fast, route.smart)
+            attempts = [(route.provider, first, f"{route.provider.name}:{first}")]
+            if second != first:
+                attempts.append((route.provider, second, f"{route.provider.name}:{second}"))
+        else:
+            prov, model, choice = self.resolve(task, ctx.org_ai_settings)
+            attempts = [(prov, model, choice)]
+            fb = self._fallback_for(choice)
+            if fb:
+                p2, _, m2 = fb.partition(":")
+                if p2 in self.providers:
+                    attempts.append((self.providers[p2], m2, fb))
         last: GatewayError | None = None
         for i, (p, m, label) in enumerate(attempts):
             try:

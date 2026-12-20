@@ -232,7 +232,7 @@ def add_widget(dash_id: uuid.UUID, body: WidgetIn, db: DB, t: TenantContext = re
         conn = get_owned(db, Connection, conn_id, t)
         if not t.can_access_source(conn.access_roles):
             raise NotFound("Not found.")
-        ctx = RunContext(org_id=t.org_id, org_ai_settings=(t.org.settings or {}).get("ai", {}))
+        ctx = RunContext(org_id=t.org_id, org_ai_settings=(t.org.settings or {}).get("ai", {}), user_id=t.user_id)
         try:
             out = run_sql_task(db, get_gateway(), ctx, conn, body.question, "Q1")
         except GatewayError as e:
@@ -366,7 +366,7 @@ def generate_dashboard_job(ctx: jobs.JobContext) -> dict:
             raise ValueError("No authorized data source is available for this dashboard.")
         conn_id = uuid.UUID(scope.connections[0]["id"])
     gw = get_gateway()
-    rctx = RunContext(org_id=ctx.org_id, org_ai_settings=ai, max_model_calls=40)
+    rctx = RunContext(org_id=ctx.org_id, org_ai_settings=ai, max_model_calls=40, user_id=uuid.UUID(ctx.payload["user_id"]))
     plan = gw.structured(rctx, "smart", DASH_PROMPT, [{"role": "user", "content": ctx.payload["prompt"]}], DashPlan)
     added, failed = 0, []
     for i, wp in enumerate(plan.widgets):

@@ -445,7 +445,7 @@ class Orchestrator:
     def _finish(self, content: str, status: str, intent: str, verification: dict | None = None, ttft=None,
                 suggestions: bool = True) -> dict:
         sugg: list[str] = []
-        if suggestions and status == "ok" and self.gw.enabled:
+        if suggestions and status == "ok" and self.gw.enabled_for(self.ctx):
             try:
                 s = self.gw.structured(self.ctx, "suggest", prompts.SUGGEST,
                                        [{"role": "user", "content": f"Answer given:\n{content[:1500]}"}], Suggestions,

@@ -567,3 +567,21 @@ class EvalRun(Base):
     summary: Mapped[dict] = mapped_column(JSONB, default=dict)
     results: Mapped[list] = mapped_column(JSONB, default=list)
     created_at: Mapped[datetime] = ts()
+
+
+class UserAIKey(Base):
+    """A model-provider key that belongs to one user and is used only for that user's own AI requests."""
+
+    __tablename__ = "user_ai_keys"
+    __table_args__ = (UniqueConstraint("user_id", "provider"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(32))  # anthropic | openai | gemini | openrouter | ollama
+    secret_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # {"api_key": ...}
+    key_hint: Mapped[str] = mapped_column(String(16), default="")  # last 4 characters, for display only
+    base_url: Mapped[str] = mapped_column(String(500), default="")
+    model_fast: Mapped[str] = mapped_column(String(200), default="")
+    model_smart: Mapped[str] = mapped_column(String(200), default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = ts()
+    updated_at: Mapped[datetime] = ts()

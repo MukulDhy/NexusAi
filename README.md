@@ -30,12 +30,18 @@ Open http://localhost:5173, create an account, and create a workspace with **Inc
 
 ### Enabling AI
 
-NexusAI ships with no default model provider. Without one, everything except AI generation still works: document search returns the matching passages without synthesis, and the query runner, dashboards from SQL, documents and admin features all run. To enable AI, set one provider in `.env` (see [.env.example](.env.example)) and restart the API:
+NexusAI ships with no default model provider. Each user adds their own key in **Settings → AI keys** (also offered during setup): Claude (Anthropic), OpenAI, Google Gemini, OpenRouter, or a self-hosted Ollama server. A key belongs to that user only. It is encrypted at rest, never returned to the browser, and used only for that user's own chat, reports, dashboards and evaluations, in any workspace they belong to. "Check key & load models" validates the key against the provider and lists its models.
+
+Without a key, everything except AI generation still works: document search returns the matching passages without synthesis, and the query runner, dashboards from SQL, documents and admin features all run.
+
+Optionally, the server operator can configure a shared fallback model in `.env` (see [.env.example](.env.example)) for users who haven't added a key:
 
 ```bash
 NEXUS_ANTHROPIC_API_KEY=...      # smart: claude-opus-5-5, fast: claude-haiku-5-5
 # or NEXUS_OPENAI_API_KEY=..., or NEXUS_COMPAT_BASE_URL=http://localhost:11434/v1 + NEXUS_COMPAT_MODELS=[...]
 ```
+
+`NEXUS_AI_ALLOW_CUSTOM_BASE_URLS` (default `true`) lets users point Ollama at any http(s) address the API server can reach. Turn it off on shared deployments where that server can reach internal services.
 
 Web research also needs `NEXUS_SEARCH_PROVIDER` (tavily, brave or searxng) and its key, plus the **Settings → AI & research** toggle in each workspace.
 

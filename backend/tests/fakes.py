@@ -32,7 +32,7 @@ class RuleProvider:
         if on_text:
             for i in range(0, len(text), 20):
                 on_text(text[i:i + 20])
-        return LLMResult(text=text, provider="fake", model=model, tokens_in=len(system + user) // 4,
+        return LLMResult(text=text, provider=self.name, model=model, tokens_in=len(system + user) // 4,
                          tokens_out=len(text) // 4, latency_ms=1)
 
     def _respond(self, system, user, messages):

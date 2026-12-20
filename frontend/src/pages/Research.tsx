@@ -27,7 +27,7 @@ export default function Research() {
         <div className="mb-6 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <ShieldAlert className="h-5 w-5 shrink-0" />
           <div>
-            {!org?.ai_enabled ? "Research needs an AI model. Configure a model provider on this deployment."
+            {!org?.ai_enabled ? "Research needs an AI model. Add your API key in Settings → AI keys."
               : !available ? "No web search provider is configured on this deployment (set NEXUS_SEARCH_PROVIDER and its API key)."
               : <>Web research is turned off for this workspace. {can("ai.configure") ? <Link to="/app/settings" className="font-medium underline">Enable it in Settings</Link> : "Ask an admin to enable it."}</>}
           </div>

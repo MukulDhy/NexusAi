@@ -83,7 +83,7 @@ def stream_answer(caller: Caller, conversation_id: uuid.UUID, user_message_id: u
         ai_settings = (org.settings or {}).get("ai", {})
         is_first = len(history) == 0
 
-    ctx = RunContext(org_id=caller.org_id, run_id=run_id, org_ai_settings=ai_settings)
+    ctx = RunContext(org_id=caller.org_id, run_id=run_id, org_ai_settings=ai_settings, user_id=caller.user_id)
     _cancel_events[run_id] = ctx.cancel
     q: queue.Queue = queue.Queue()
     started = time.perf_counter()
@@ -178,7 +178,7 @@ def _persist(caller: Caller, conversation_id, run_id, result, ctx: RunContext, s
 def _title(ctx: RunContext, question: str) -> str:
     fallback = question.strip().split("\n")[0][:60] or "New conversation"
     gw = get_gateway()
-    if not gw.enabled:
+    if not gw.enabled_for(ctx):
         return fallback
     try:
         from pydantic import BaseModel

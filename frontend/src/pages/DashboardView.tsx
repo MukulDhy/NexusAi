@@ -199,7 +199,7 @@ function AddWidget({ dashId, onClose, onAdded }: { dashId: string; onClose: () =
         {mode === "question" ? (
           <>
             <Textarea label="Question" rows={2} value={f.question} onChange={(e) => setF({ ...f, question: e.target.value })} placeholder="Monthly revenue for 2026 by category" />
-            {!org?.ai_enabled && <p className="text-xs text-amber-700">No AI model is configured, so questions can't be converted to SQL. Use the SQL tab.</p>}
+            {!org?.ai_enabled && <p className="text-xs text-amber-700">No AI model is set up for you, so questions can't be converted to SQL. Add your key in Settings → AI keys, or use the SQL tab.</p>}
           </>
         ) : (
           <Textarea label="SQL (single SELECT)" rows={6} className="font-mono" value={f.sql} onChange={(e) => setF({ ...f, sql: e.target.value })} placeholder="SELECT date_trunc('month', order_date)::date AS month, COUNT(*) AS orders FROM orders GROUP BY 1 ORDER BY 1" />

@@ -1,14 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
+import { AIKeys } from "../components/AIKeys";
 import { Badge, Button, Card, Input, PageHeader, Select, Tabs, Toggle, errMsg, useToast } from "../components/ui";
 import { api, fmtDate } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 export default function Settings() {
   const { can } = useAuth();
-  const [tab, setTab] = useState("profile");
-  const tabs = [{ id: "profile", label: "Profile" }, { id: "security", label: "Security" }, { id: "workspace", label: "Workspace" }];
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") || "profile";
+  const setTab = (t: string) => setParams({ tab: t }, { replace: true });
+  const tabs = [{ id: "profile", label: "Profile" }, { id: "ai-keys", label: "AI keys" }, { id: "security", label: "Security" }, { id: "workspace", label: "Workspace" }];
   if (can("ai.configure")) tabs.push({ id: "ai", label: "AI & research" });
   tabs.push({ id: "mailbox", label: "Dev mailbox" });
   return (
@@ -16,6 +19,7 @@ export default function Settings() {
       <PageHeader title="Settings" />
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
       {tab === "profile" && <Profile />}
+      {tab === "ai-keys" && <AIKeys />}
       {tab === "security" && <Security />}
       {tab === "workspace" && <Workspace />}
       {tab === "ai" && <AISettings />}
@@ -120,8 +124,9 @@ function AISettings() {
   const models = org?.available_models || [];
   return (
     <div className="space-y-4">
-      <Card title="Models">
-        {models.length === 0 ? <p className="text-sm text-amber-700">No model providers are configured on this deployment. Set NEXUS_ANTHROPIC_API_KEY, NEXUS_OPENAI_API_KEY or an OpenAI-compatible endpoint, then restart the API.</p> : (
+      <Card title="Deployment models">
+        <p className="mb-3 text-xs text-slate-500">Members who add their own key under <a className="text-brand-600 underline" href="/app/settings?tab=ai-keys">AI keys</a> always use it. These settings only apply to members without a personal key, when the server operator has configured a shared model.</p>
+        {models.length === 0 ? <p className="text-sm text-slate-600">No shared model is configured on this server, so each member uses their own key.</p> : (
           <div className="space-y-3">
             <Select label="Fast model (planning, grading, titles)" value={f.model_fast} onChange={(e) => setF({ ...f, model_fast: e.target.value })}><option value="">Deployment default ({org?.model_defaults.fast})</option>{models.map((m) => <option key={m}>{m}</option>)}</Select>
             <Select label="Smart model (SQL, synthesis, reports)" value={f.model_smart} onChange={(e) => setF({ ...f, model_smart: e.target.value })}><option value="">Deployment default ({org?.model_defaults.smart})</option>{models.map((m) => <option key={m}>{m}</option>)}</Select>

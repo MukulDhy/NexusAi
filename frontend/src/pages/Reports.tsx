@@ -43,7 +43,7 @@ export default function Reports() {
           <div className="flex flex-wrap gap-2">
             {(templates.data || []).map((t) => <button key={t.kind} disabled={!org?.ai_enabled} onClick={() => pick(t.kind)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm hover:border-brand-500 disabled:opacity-50">{KIND_LABEL[t.kind] || t.kind}</button>)}
           </div>
-          {!org?.ai_enabled && <p className="mt-2 text-xs text-amber-700">Report generation needs an AI model. Configure a provider to enable it.</p>}
+          {!org?.ai_enabled && <p className="mt-2 text-xs text-amber-700">Report generation needs an AI model. Add your API key in Settings → AI keys.</p>}
         </div>
       )}
       {list.isLoading && <Spinner />}

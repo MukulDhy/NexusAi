@@ -11,7 +11,7 @@ export type Me = {
 export type OrgDetail = {
   id: string; name: string; plan: string; role: string; permissions: string[];
   settings: { web_research_enabled: boolean; ai: Record<string, any>; data_retention_days?: number | null };
-  available_models: string[]; model_defaults: Record<string, string>; ai_enabled: boolean; web_research_available: boolean;
+  available_models: string[]; model_defaults: Record<string, string>; ai_enabled: boolean; ai_source?: "personal" | "deployment" | null; web_research_available: boolean;
 };
 
 type Ctx = { me?: Me; org?: OrgDetail; loading: boolean; can: (perm: string) => boolean; refresh: () => Promise<void> };

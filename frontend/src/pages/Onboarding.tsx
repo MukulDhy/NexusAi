@@ -4,11 +4,12 @@ import { ArrowRight, BookOpen, CheckCircle2, Database, FileUp, Gauge, Loader2, M
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { ConnectionForm, KindTile } from "../components/ConnectionForm";
+import { AIKeys } from "../components/AIKeys";
 import { Button, ErrorBox, Input, Stepper, errMsg, useToast } from "../components/ui";
 import { api, fmtBytes } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-const STEPS = ["Workspace", "Connect data", "Upload policies", "Start asking"];
+const STEPS = ["Workspace", "Your AI key", "Connect data", "Upload policies", "Start asking"];
 const ACCEPT = ".pdf,.docx,.md,.markdown,.txt,.csv,.xlsx";
 
 export default function Onboarding() {
@@ -26,9 +27,10 @@ export default function Onboarding() {
         <div className="mb-6 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm"><Stepper steps={STEPS} current={step} /></div>
         <div key={step} className="animate-fade-up rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
           {step === 0 && <WorkspaceStep demo={demo} setDemo={setDemo} onNext={() => setStep(1)} />}
-          {step === 1 && <ConnectStep demo={demo} onNext={() => setStep(2)} />}
-          {step === 2 && <UploadStep onNext={() => setStep(3)} />}
-          {step === 3 && <DoneStep demo={demo} />}
+          {step === 1 && <AIKeyStep onNext={() => setStep(2)} />}
+          {step === 2 && <ConnectStep demo={demo} onNext={() => setStep(3)} />}
+          {step === 3 && <UploadStep onNext={() => setStep(4)} />}
+          {step === 4 && <DoneStep demo={demo} />}
         </div>
       </main>
     </div>
@@ -113,6 +115,21 @@ function ConnectStep({ demo, onNext }: { demo: boolean; onNext: () => void }) {
         )}
       </div>
       {!adding && <div className="mt-7 flex justify-end"><Button onClick={onNext}>Continue <ArrowRight className="h-4 w-4" /></Button></div>}
+    </div>
+  );
+}
+
+function AIKeyStep({ onNext }: { onNext: () => void }) {
+  const { org } = useAuth();
+  return (
+    <div>
+      <h2 className="text-2xl font-semibold text-slate-900">Bring your own AI</h2>
+      <p className="mt-1 text-sm text-slate-500">Add your API key for Claude, OpenAI, Gemini or OpenRouter, or point to your own Ollama server. The key is yours alone: it's encrypted, never shown again, and only used for your own questions.</p>
+      <div className="mt-5"><AIKeys /></div>
+      <div className="mt-7 flex justify-end gap-2">
+        {!org?.ai_enabled && <Button variant="ghost" onClick={onNext}>Skip for now</Button>}
+        <Button onClick={onNext}>Continue <ArrowRight className="h-4 w-4" /></Button>
+      </div>
     </div>
   );
 }

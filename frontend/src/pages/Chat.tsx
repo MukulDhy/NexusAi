@@ -241,7 +241,7 @@ export default function Chat() {
                 <Bot className="mx-auto h-10 w-10 text-brand-500" />
                 <h1 className="mt-3 text-xl font-semibold text-slate-900">What would you like to know?</h1>
                 <p className="mt-1 text-sm text-slate-500">NexusAI plans the investigation, queries your data read-only, searches your documents, and cites every source.</p>
-                {!org?.ai_enabled && <p className="mx-auto mt-4 max-w-md rounded-lg bg-amber-50 p-3 text-xs text-amber-900">No AI model is configured on this deployment. You can still search documents (passages are returned without synthesis) and run SQL from the schema explorer. Set NEXUS_ANTHROPIC_API_KEY or another provider to enable answers.</p>}
+                {!org?.ai_enabled && <p className="mx-auto mt-4 max-w-md rounded-lg bg-amber-50 p-3 text-xs text-amber-900">No AI model is set up for you yet. <a className="font-medium underline" href="/app/settings?tab=ai-keys">Add your API key</a> (Claude, OpenAI, Gemini, OpenRouter or Ollama) to get answers. Until then you can still search documents and run SQL from the schema explorer.</p>}
               </div>
             )}
             {messages.map((m) =>

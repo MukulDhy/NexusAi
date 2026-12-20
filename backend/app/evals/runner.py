@@ -86,11 +86,11 @@ def suite_retrieval(db, org_id) -> dict:
     return {"summary": {"cases": len(results), "hit_at_5": round(hits / len(results), 3), "mrr": round(mrr, 3)}, "results": results}
 
 
-def suite_sql(db, gw, conn, org) -> dict:
+def suite_sql(db, gw, conn, org, user_id=None) -> dict:
     connector = build_connector(conn)
     results = []
     for c in ds.SQL_CASES:
-        ctx = RunContext(org_id=org.id, org_ai_settings=(org.settings or {}).get("ai", {}))
+        ctx = RunContext(org_id=org.id, org_ai_settings=(org.settings or {}).get("ai", {}), user_id=user_id)
         t0 = time.perf_counter()
         out = run_sql_task(db, gw, ctx, conn, c["question"], "Q1")
         r = {"id": c["id"], "category": c["category"], "question": c["question"], "status": out.status, "sql": out.sql,
@@ -120,7 +120,7 @@ def suite_sql(db, gw, conn, org) -> dict:
 def _run_orch(org, user_id, question):
     with session_scope() as db:
         scope = build_scope(db, org, user_id, "owner")
-    ctx = RunContext(org_id=org.id, org_ai_settings=(org.settings or {}).get("ai", {}))
+    ctx = RunContext(org_id=org.id, org_ai_settings=(org.settings or {}).get("ai", {}), user_id=user_id)
     t0 = time.perf_counter()
     res = Orchestrator(scope, ctx, lambda e: None).run(question, [])
     return res, int((time.perf_counter() - t0) * 1000), ctx.cost_usd
@@ -189,7 +189,7 @@ def run_evals(ctx: jobs.JobContext) -> dict:
     for i, name in enumerate(suites):
         ctx.check_cancel()
         ctx.progress(int(100 * i / len(suites)), f"Running {name} suite")
-        if name in ("sql", "rag", "agent") and not gw.enabled:
+        if name in ("sql", "rag", "agent") and not gw.enabled_for(RunContext(org_id=ctx.org_id, user_id=user_id)):
             summaries[name] = {"skipped": "no AI model configured"}
             continue
         with session_scope() as db:
@@ -200,7 +200,7 @@ def run_evals(ctx: jobs.JobContext) -> dict:
             elif name == "retrieval":
                 out = suite_retrieval(db, org.id)
             elif name == "sql":
-                out = suite_sql(db, gw, conn, org)
+                out = suite_sql(db, gw, conn, org, user_id)
             elif name == "rag":
                 out = suite_rag(org, user_id)
             elif name == "agent":

@@ -172,7 +172,7 @@ export default function Layout() {
               <Sparkles className="h-4 w-4 text-brand-500" /> Ask anything about your data or policies…
             </Link>
           )}
-          {!org?.ai_enabled && <Badge color="amber">No AI model configured</Badge>}
+          {!org?.ai_enabled && <Link to="/app/settings?tab=ai-keys" title="Add your own API key to turn on AI answers"><Badge color="amber">Add your AI key</Badge></Link>}
           {me?.user.is_platform_admin && <Badge color="violet"><ShieldCheck className="h-3 w-3" /> Platform admin</Badge>}
           <Notifications />
           <div className="mx-1 h-6 w-px bg-slate-200" />

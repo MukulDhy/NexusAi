@@ -63,10 +63,10 @@ def generate_report(ctx: jobs.JobContext) -> dict:
         run = Run(org_id=rep.org_id, user_id=rep.created_by, kind="report")
         db.add(run)
         db.flush()
-        run_id, prompt, ai = run.id, rep.prompt, (org.settings or {}).get("ai", {})
+        run_id, prompt, ai, owner_id = run.id, rep.prompt, (org.settings or {}).get("ai", {}), rep.created_by
         rep.status = "generating"
     gw = get_gateway()
-    rctx = RunContext(org_id=ctx.org_id, run_id=run_id, org_ai_settings=ai, max_model_calls=80)
+    rctx = RunContext(org_id=ctx.org_id, run_id=run_id, org_ai_settings=ai, max_model_calls=80, user_id=owner_id)
     try:
         ctx.progress(5, "Planning report")
         plan = gw.structured(rctx, "report", REPORT_PLAN, [{"role": "user", "content": prompt}], ReportPlan)

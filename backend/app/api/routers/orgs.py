@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import func, select
 
-from app.ai.gateway import get_gateway
+from app.ai.gateway import get_gateway, load_user_route
 from app.ai.research import research_available
 from app.api.deps import DB, Auth, Tenant, get_owned, require, TenantContext
 from app.api.errors import AppError, Conflict, Forbidden, NotFound
@@ -115,8 +115,9 @@ def switch_org(body: SwitchIn, auth: Auth, db: DB):
 @router.get("/org")
 def current_org(t: Tenant):
     gw = get_gateway()
+    personal = load_user_route(t.user_id) is not None
     return {**org_out(t.org, t.role), "available_models": gw.available_models(), "model_defaults": gw.defaults,
-            "ai_enabled": gw.enabled, "web_research_available": research_available(),
+            "ai_enabled": personal or gw.enabled, "ai_source": "personal" if personal else ("deployment" if gw.enabled else None), "web_research_available": research_available(),
             "permissions": sorted(p.value for p in Perm if t.can(p))}
 
 
