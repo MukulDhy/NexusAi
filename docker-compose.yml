@@ -1,0 +1,58 @@
+# Local infrastructure for NexusAI.
+#   docker compose up -d db          -> PostgreSQL 16 + pgvector on localhost:55432
+# The same server hosts two databases:
+#   nexus      - application metadata (tenants, users, documents, chunks, audit, ...)
+#   nexus_demo - synthetic e-commerce "customer" database used by the demo workspace
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus_dev_password
+      POSTGRES_DB: nexus
+    ports:
+      - "55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus -d nexus"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    profiles: ["full"]
+    env_file: .env
+    environment:
+      NEXUS_DATABASE_URL: postgresql+psycopg://nexus:nexus_dev_password@db:5432/nexus
+      NEXUS_DEMO_DATABASE_HOST: db
+      NEXUS_DEMO_DATABASE_PORT: "5432"
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ["8000:8000"]
+    volumes: ["storage:/app/storage"]
+
+  worker:
+    build: ./backend
+    profiles: ["full"]
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    environment:
+      NEXUS_DATABASE_URL: postgresql+psycopg://nexus:nexus_dev_password@db:5432/nexus
+      NEXUS_DEMO_DATABASE_HOST: db
+      NEXUS_DEMO_DATABASE_PORT: "5432"
+    depends_on:
+      db: { condition: service_healthy }
+    volumes: ["storage:/app/storage"]
+
+  web:
+    build: ./frontend
+    profiles: ["full"]
+    depends_on: [api]
+    ports: ["8080:80"]
+
+volumes:
+  pgdata:
+  storage:
