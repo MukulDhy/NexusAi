@@ -7,7 +7,7 @@ import { ChartView, DataTable } from "../components/Chart";
 import { Badge, Button, Card, EmptyState, ErrorBox, Input, Modal, PageHeader, Select, Spinner, StatusBadge, Tabs, Textarea, Toggle, errMsg, useToast } from "../components/ui";
 import { api, fmtDate, fmtNumber } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { ConnectionForm } from "./Sources";
+import { ConnectionForm, IncludedSchemas, KindTile } from "../components/ConnectionForm";
 
 export default function SourceDetail() {
   const { id } = useParams();
@@ -49,7 +49,7 @@ export default function SourceDetail() {
   return (
     <div className="mx-auto max-w-7xl px-8 py-8">
       <Link to="/app/sources" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700"><ArrowLeft className="h-4 w-4" /> Data sources</Link>
-      <PageHeader title={c.name}
+      <PageHeader title={<span className="flex items-center gap-3"><KindTile kind={c.kind} size="sm" />{c.name}</span>}
         description={<span className="flex flex-wrap items-center gap-2">{c.kind_label} · {c.config.host}:{c.config.port}/{c.config.database} · <StatusBadge status={c.health} /> {c.is_demo && <Badge color="violet">demo</Badge>} {c.status !== "active" && <StatusBadge status={c.status} />}</span>}
         actions={manage && <>
           <Toggle label={c.status === "active" ? "Enabled" : "Disabled"} checked={c.status === "active"} onChange={(v) => setStatus.mutate(v ? "active" : "disabled")} />
@@ -61,10 +61,15 @@ export default function SourceDetail() {
       {c.health === "error" && c.health_message && <div className="mb-4"><ErrorBox error={{ message: `Last health check failed: ${c.health_message}` }} /></div>}
       <Tabs value={tab} onChange={setTab} tabs={[{ id: "schema", label: `Schema (${schema.data.tables.length})` }, { id: "query", label: "Query runner" }, { id: "glossary", label: `Glossary (${schema.data.notes.length})` }, { id: "versions", label: `Versions (${schema.data.versions.length})` }, { id: "access", label: "Access" }]} />
       {tab === "schema" && <SchemaExplorer data={schema.data} version={version} setVersion={setVersion} />}
-      {tab === "query" && <QueryRunner connId={id!} disabled={c.status !== "active"} />}
+      {tab === "query" && <QueryRunner connId={id!} disabled={c.status !== "active"} conn={c} tables={schema.data.tables} />}
       {tab === "glossary" && <Glossary connId={id!} notes={schema.data.notes} tables={schema.data.tables} manage={manage} onChange={refresh} />}
       {tab === "versions" && <Versions versions={schema.data.versions} onView={(v) => { setVersion(v); setTab("schema"); }} />}
-      {tab === "access" && <AccessEditor conn={c} tables={schema.data.tables} manage={manage} onSaved={refresh} />}
+      {tab === "access" && (
+        <div className="space-y-4">
+          <IncludedSchemas connId={c.id} label={c.schema_label || "Schemas"} manage={manage} onSaved={refresh} />
+          <AccessEditor key={schema.data.version ?? 0} conn={c} tables={schema.data.tables} manage={manage} onSaved={refresh} />
+        </div>
+      )}
       <Modal open={editing} onClose={() => setEditing(false)} title="Edit connection" wide>
         <ConnectionForm initial={c} existingId={c.id} onDone={(x) => { setEditing(false); if (x) refresh(); }} />
       </Modal>
@@ -132,22 +137,41 @@ function SchemaExplorer({ data, version, setVersion }: { data: any; version?: nu
   );
 }
 
-function QueryRunner({ connId, disabled }: { connId: string; disabled: boolean }) {
-  const [sql, setSql] = useState("SELECT c.name AS category, COUNT(*) AS products\nFROM products p\nJOIN categories c ON c.category_id = p.category_id\nGROUP BY 1\nORDER BY 2 DESC");
+function exampleQuery(conn: any, tables: any[]): string {
+  const t = tables.find((x: any) => x.permitted) || tables[0];
+  if (conn.query_language === "mongo") {
+    return JSON.stringify({ collection: t?.name || "orders", pipeline: [{ $match: {} }, { $limit: 20 }] }, null, 2);
+  }
+  if (conn.is_demo) return "SELECT c.name AS category, COUNT(*) AS products\nFROM products p\nJOIN categories c ON c.category_id = p.category_id\nGROUP BY 1\nORDER BY 2 DESC";
+  if (!t) return "SELECT 1";
+  if (conn.dialect === "tsql") return `SELECT TOP 20 *\nFROM [${t.schema}].[${t.name}]`;
+  if (conn.dialect === "mysql") return `SELECT *\nFROM \`${t.schema}\`.\`${t.name}\`\nLIMIT 20`;
+  return `SELECT *\nFROM "${t.schema}"."${t.name}"\nLIMIT 20`;
+}
+
+function QueryRunner({ connId, disabled, conn, tables }: { connId: string; disabled: boolean; conn: any; tables: any[] }) {
+  const mongo = conn.query_language === "mongo";
+  const [sql, setSql] = useState(() => exampleQuery(conn, tables));
   const run = useMutation({ mutationFn: () => api.post(`/v1/connections/${connId}/query`, { sql }) });
   const res: any = run.data;
+  const label = mongo ? "Aggregation pipeline (JSON)" : `SQL · ${conn.dialect === "tsql" ? "T-SQL" : conn.dialect === "mysql" ? "MySQL" : "PostgreSQL"}`;
   return (
     <div className="space-y-4">
-      <Card title="SQL" actions={<Button size="sm" onClick={() => run.mutate()} loading={run.isPending} disabled={disabled || !sql.trim()}><Play className="h-3.5 w-3.5" /> Run</Button>}>
-        <textarea aria-label="SQL query" spellCheck={false} value={sql} onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run.mutate(); }}
-          className="h-40 w-full rounded-lg border border-slate-200 bg-slate-900 p-3 font-mono text-[13px] text-slate-100 outline-none" />
-        <p className="mt-2 text-xs text-slate-500">Only a single SELECT is allowed. Queries run in a read-only transaction with a timeout and row limit, restricted to permitted tables and columns. Every execution is audited. Ctrl+Enter to run.</p>
+      <Card title={label} actions={<Button size="sm" onClick={() => run.mutate()} loading={run.isPending} disabled={disabled || !sql.trim()}><Play className="h-3.5 w-3.5" /> Run</Button>}>
+        <textarea aria-label={mongo ? "MongoDB query" : "SQL query"} spellCheck={false} value={sql} onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run.mutate(); }}
+          className="h-44 w-full rounded-lg border border-slate-200 bg-slate-900 p-3 font-mono text-[13px] text-slate-100 outline-none" />
+        <p className="mt-2 text-xs text-slate-500">
+          {mongo
+            ? <>Format: {"{"}"collection": "name", "pipeline": [ stages ]{"}"}. Read-only stages only ($match, $group, $project, $sort, $limit, $lookup, $unwind…); $out, $merge, $where and server-side JavaScript are rejected. </>
+            : <>Only a single SELECT is allowed. </>}
+          Queries run read-only with a timeout and row limit, restricted to included {mongo ? "collections and fields" : "tables and columns"}. Every execution is audited. Ctrl+Enter to run.
+        </p>
       </Card>
       <ErrorBox error={run.error} />
       {res && (
         <Card title={`Result · ${res.row_count} rows${res.truncated ? " (truncated)" : ""} · ${res.duration_ms} ms`}>
           {res.chart && res.chart.type !== "table" ? <ChartView spec={res.chart} /> : <DataTable columns={res.columns} rows={res.rows} />}
-          <details className="mt-3 text-xs text-slate-500"><summary className="cursor-pointer">Executed SQL (after policy rewrite)</summary><pre className="mt-1 overflow-auto rounded bg-slate-50 p-2">{res.sql}</pre></details>
+          {res.sql && <details className="mt-3 text-xs text-slate-500"><summary className="cursor-pointer">Executed {mongo ? "pipeline" : "SQL"} (after policy rewrite)</summary><pre className="mt-1 overflow-auto rounded bg-slate-50 p-2">{res.sql}</pre></details>}
         </Card>
       )}
     </div>

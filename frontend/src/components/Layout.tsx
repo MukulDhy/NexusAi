@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   Activity, Bell, BookOpen, Bot, ChevronsUpDown, ClipboardCheck, Database, FileText, Gauge, Globe, Home, LayoutDashboard,
-  ListChecks, LogOut, Receipt, ScrollText, Settings, ShieldCheck, Timer, Users,
+  ListChecks, LogOut, Receipt, ScrollText, Settings, ShieldCheck, Sparkles, Timer, Users,
 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
@@ -62,7 +62,7 @@ function WorkspaceSwitcher() {
   return (
     <div className="relative" ref={ref}>
       <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-left hover:bg-slate-50" aria-haspopup="listbox" aria-expanded={open}>
-        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-500 text-xs font-bold text-white">{org?.name?.[0]?.toUpperCase() || "N"}</div>
+        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-gradient text-xs font-bold text-white">{org?.name?.[0]?.toUpperCase() || "N"}</div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-slate-900">{org?.name || "Workspace"}</div>
           <div className="text-xs text-slate-500 capitalize">{org?.role} · {org?.plan}</div>
@@ -140,10 +140,10 @@ export default function Layout() {
   return (
     <div className="flex h-full">
       <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-slate-50/80">
-        <div className="flex items-center gap-2 px-4 py-4">
-          <Gauge className="h-6 w-6 text-brand-500" />
-          <span className="text-lg font-semibold tracking-tight text-slate-900">NexusAI</span>
-        </div>
+        <Link to="/app" className="flex items-center gap-2.5 px-4 py-4">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand-gradient text-white shadow-md shadow-brand-500/20"><Gauge className="h-4.5 w-4.5" /></span>
+          <span className="text-lg font-semibold tracking-tight text-slate-900">Nexus<span className="text-gradient">AI</span></span>
+        </Link>
         <div className="px-3"><WorkspaceSwitcher /></div>
         <nav className="mt-3 flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
           {NAV.map((g, i) => {
@@ -154,7 +154,7 @@ export default function Layout() {
                 {g.title && <div className="px-2 pb-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">{g.title}</div>}
                 {items.map((it) => (
                   <NavLink key={it.to} to={it.to} end={it.end}
-                    className={({ isActive }) => clsx("flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm", isActive ? "bg-white font-medium text-brand-700 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:bg-white hover:text-slate-900")}>
+                    className={({ isActive }) => clsx("relative flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-colors", isActive ? "bg-white font-medium text-brand-700 shadow-sm ring-1 ring-slate-200 before:absolute before:top-1.5 before:bottom-1.5 before:-left-3 before:w-1 before:rounded-r before:bg-brand-500" : "text-slate-600 hover:bg-white hover:text-slate-900")}>
                     <it.icon className="h-4 w-4" />
                     <span className="flex-1">{it.label}</span>
                     {it.to === "/app/approvals" && (pending.data?.length || 0) > 0 && <Badge color="amber">{pending.data!.length}</Badge>}
@@ -166,12 +166,20 @@ export default function Layout() {
         </nav>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-end gap-2 border-b border-slate-200 bg-white px-5">
+        <header className="flex h-14 shrink-0 items-center justify-end gap-2 border-b border-slate-200 bg-white/90 px-5 backdrop-blur">
+          {can("chat.use") && (
+            <Link to="/app/chat" className="mr-auto inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-500 transition hover:border-brand-500 hover:bg-white hover:text-slate-800">
+              <Sparkles className="h-4 w-4 text-brand-500" /> Ask anything about your data or policies…
+            </Link>
+          )}
           {!org?.ai_enabled && <Badge color="amber">No AI model configured</Badge>}
           {me?.user.is_platform_admin && <Badge color="violet"><ShieldCheck className="h-3 w-3" /> Platform admin</Badge>}
           <Notifications />
           <div className="mx-1 h-6 w-px bg-slate-200" />
-          <Link to="/app/settings" className="text-sm text-slate-700 hover:text-slate-900">{me?.user.full_name}</Link>
+          <Link to="/app/settings" className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900">
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700" aria-hidden="true">{me?.user.full_name?.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>
+            <span className="hidden sm:inline">{me?.user.full_name}</span>
+          </Link>
           <button onClick={logout} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Sign out" title="Sign out"><LogOut className="h-4 w-4" /></button>
         </header>
         {me && !me.user.email_verified && <VerifyBanner />}

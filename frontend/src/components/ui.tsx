@@ -124,7 +124,7 @@ export function ErrorBox({ error }: { error: unknown }) {
   );
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div>
@@ -204,3 +204,32 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 export const useToast = () => useContext(ToastCtx);
 export const errMsg = (e: unknown) => (e as ApiError)?.message || "Something went wrong.";
+
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={clsx("skeleton", className)} aria-hidden="true" />;
+}
+
+export function SkeletonRows({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="space-y-3" role="status" aria-label="Loading">
+      {Array.from({ length: rows }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}
+    </div>
+  );
+}
+
+export function Stepper({ steps, current }: { steps: string[]; current: number }) {
+  return (
+    <ol className="flex items-center gap-2" aria-label="Progress">
+      {steps.map((s, i) => (
+        <li key={s} className="flex flex-1 items-center gap-2" aria-current={i === current ? "step" : undefined}>
+          <span className={clsx("flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition",
+            i < current ? "bg-emerald-500 text-white" : i === current ? "bg-brand-500 text-white ring-4 ring-brand-100" : "bg-slate-200 text-slate-500")}>
+            {i < current ? "✓" : i + 1}
+          </span>
+          <span className={clsx("hidden text-sm whitespace-nowrap sm:block", i === current ? "font-medium text-slate-900" : "text-slate-500")}>{s}</span>
+          {i < steps.length - 1 && <span className={clsx("h-0.5 flex-1 rounded", i < current ? "bg-emerald-400" : "bg-slate-200")} />}
+        </li>
+      ))}
+    </ol>
+  );
+}

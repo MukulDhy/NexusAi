@@ -32,3 +32,25 @@ body { @apply bg-slate-50 text-slate-800 antialiased; }
 .typing span { animation: pulse-dot 1.2s infinite; }
 .typing span:nth-child(2) { animation-delay: .2s }
 .typing span:nth-child(3) { animation-delay: .4s }
+
+/* ---- Motion & surfaces ---- */
+@keyframes fade-up { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+@keyframes shimmer { 0% { background-position: -400px 0 } 100% { background-position: 400px 0 } }
+@keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+@keyframes caret { 0%,100% { opacity: 1 } 50% { opacity: 0 } }
+@keyframes grow-x { from { transform: scaleX(0) } to { transform: scaleX(1) } }
+@keyframes grow-y { from { transform: scaleY(0) } to { transform: scaleY(1) } }
+.animate-fade-up { animation: fade-up .45s ease-out both; }
+.animate-float { animation: float 6s ease-in-out infinite; }
+.caret::after { content: "▍"; margin-left: 1px; color: var(--color-brand-500); animation: caret 1s step-end infinite; }
+.bar-grow { transform-origin: bottom; animation: grow-y .6s cubic-bezier(.2,.8,.2,1) both; }
+.skeleton { background: linear-gradient(90deg, #eef2f7 25%, #f8fafc 37%, #eef2f7 63%); background-size: 800px 100%; animation: shimmer 1.4s linear infinite; border-radius: .5rem; }
+.bg-grid { background-image: linear-gradient(to right, rgb(148 163 184 / .12) 1px, transparent 1px), linear-gradient(to bottom, rgb(148 163 184 / .12) 1px, transparent 1px); background-size: 32px 32px; }
+.text-gradient { background: linear-gradient(90deg, #257de0, #6a4ce2 60%, #00b894); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.bg-brand-gradient { background: linear-gradient(135deg, #17549b 0%, #257de0 45%, #6a4ce2 100%); }
+.card-hover { transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+.card-hover:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -12px rgb(15 23 42 / .25); }
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up, .animate-float, .bar-grow, .skeleton, .caret::after { animation: none !important; }
+  .card-hover:hover { transform: none; }
+}
