@@ -12,7 +12,7 @@ from app.api.errors import AppError
 from app.connectors.base import ConnectorError
 from app.connectors.sql_safety import SQLPolicyError
 from app.ai.sql_agent import execute_saved_sql
-from app.models import Automation, Connection, Job, Membership, utcnow
+from app.models import Approval, Automation, Connection, Job, Membership, utcnow
 from app.security.rbac import Perm
 from app.services import jobs
 from app.services.approvals import create_approval
@@ -112,7 +112,13 @@ def update(aid: uuid.UUID, body: AutomationUpdate, db: DB, t: TenantContext = re
     a.schedule, a.config, a.recipients = schedule, config, [str(r) for r in recipients]
     if body.notify_email is not None:
         a.notify_email = body.notify_email
-    if changed_scope and a.status == "active":
+    if changed_scope and a.status in ("active", "pending_approval"):
+        if a.status == "pending_approval" and a.approval_id:
+            # The approver was shown the old configuration: withdraw that request rather than let it
+            # activate something different.
+            pending = db.get(Approval, a.approval_id)
+            if pending and pending.status == "pending":
+                pending.status = "cancelled"
         a.status, a.next_run_at = "draft", None  # material change: re-approval required
     audit(db, "automation.updated", **t.audit_kwargs(), resource_type="automation", resource_id=a.id)
     return auto_out(a)

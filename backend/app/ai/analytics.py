@@ -21,7 +21,7 @@ def _series(columns, rows):
     # Only analyse single-series results (no extra category column)
     if kinds.count("text") > 0:
         return None
-    pts = [(r[di], float(r[ni])) for r in rows if r[ni] is not None]
+    pts = [(r[di], float(r[ni])) for r in rows if r[ni] is not None and r[di] is not None]
     pts.sort(key=lambda p: p[0])
     return columns[di], columns[ni], pts
 

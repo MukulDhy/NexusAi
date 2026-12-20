@@ -29,10 +29,15 @@ def next_run(cron: str, after: dt.datetime | None = None) -> dt.datetime:
 def validate_cron(cron: str) -> None:
     if not croniter.is_valid(cron):
         raise ValueError("Invalid schedule. Use a cron expression such as '0 9 * * 1' (Mondays 09:00 UTC).")
-    times = croniter(cron, utcnow())
-    a, b = times.get_next(dt.datetime), times.get_next(dt.datetime)
-    if (b - a) < dt.timedelta(hours=1):
-        raise ValueError("Schedules may run at most once per hour.")
+    # Look across a few days of occurrences: the first two can be far apart ("*/30 9 * * *" at 09:10) while
+    # later ones are 30 minutes apart.
+    times = croniter(cron, dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc))
+    prev = times.get_next(dt.datetime)
+    for _ in range(200):
+        nxt = times.get_next(dt.datetime)
+        if (nxt - prev) < dt.timedelta(hours=1):
+            raise ValueError("Schedules may run at most once per hour.")
+        prev = nxt
 
 
 def schedule_due(db: Session) -> int:

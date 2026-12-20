@@ -1,5 +1,6 @@
 """Authentication: registration, login, sessions, email verification, password reset, profile."""
 
+import uuid
 from datetime import timedelta
 
 from fastapi import APIRouter, Request, Response
@@ -182,7 +183,7 @@ def sessions(auth: Auth, db: DB):
 
 
 @router.delete("/sessions/{session_id}")
-def revoke_session(session_id: str, auth: Auth, db: DB):
+def revoke_session(session_id: uuid.UUID, auth: Auth, db: DB):
     s = db.scalar(select(UserSession).where(UserSession.id == session_id, UserSession.user_id == auth.user.id))
     if s:
         s.revoked_at = utcnow()

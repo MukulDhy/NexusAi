@@ -44,7 +44,8 @@ def list_events(db: DB, t: TenantContext = require(Perm.AUDIT_VIEW), action: str
     q = _query(t, action, actor, outcome, since, until)
     if before_id:
         q = q.where(AuditEvent.id < before_id)
-    rows = db.scalars(q.order_by(AuditEvent.id.desc()).limit(min(max(limit, 1), 500))).all()
+    limit = min(max(limit, 1), 500)
+    rows = db.scalars(q.order_by(AuditEvent.id.desc()).limit(limit)).all()
     return {"events": [event_out(e) for e in rows], "next_before_id": rows[-1].id if len(rows) == limit else None}
 
 

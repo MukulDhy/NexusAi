@@ -84,7 +84,8 @@ def org_out(o: Organization, role: str | None = None) -> dict:
 
 @router.post("/orgs", status_code=201)
 def create_org(body: OrgCreate, auth: Auth, db: DB):
-    owned = db.scalar(select(func.count()).select_from(Membership).where(Membership.user_id == auth.user.id, Membership.role == "owner"))
+    owned = db.scalar(select(func.count()).select_from(Membership).join(Organization, Organization.id == Membership.org_id)
+                      .where(Membership.user_id == auth.user.id, Membership.role == "owner", Organization.deleted_at.is_(None)))
     if owned >= 10:
         raise AppError("You can own at most 10 workspaces.", code="limit", status=400)
     org = Organization(name=body.name, slug=_slug(db, body.name), settings={"web_research_enabled": False, "ai": {}})
@@ -104,7 +105,8 @@ def create_org(body: OrgCreate, auth: Auth, db: DB):
 
 @router.post("/orgs/switch")
 def switch_org(body: SwitchIn, auth: Auth, db: DB):
-    m = db.scalar(select(Membership).where(Membership.org_id == body.org_id, Membership.user_id == auth.user.id))
+    m = db.scalar(select(Membership).join(Organization, Organization.id == Membership.org_id)
+                  .where(Membership.org_id == body.org_id, Membership.user_id == auth.user.id, Organization.deleted_at.is_(None)))
     if not m:
         raise NotFound("Workspace not found.")
     auth.session.active_org_id = body.org_id

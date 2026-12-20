@@ -14,6 +14,7 @@ from __future__ import annotations
 import concurrent.futures as cf
 import logging
 import re
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -118,6 +119,8 @@ class Orchestrator:
         self.analysis: list[dict] = []
         self.assumptions: list[str] = []
         self.limitations: list[str] = []
+        self._web_lock = threading.Lock()
+        self._web_next = 1  # citation ids are reserved per web task so parallel tasks never reuse one
 
     # ---------------- progress helpers ----------------
     def step(self, sid: str, label: str, status: str = "running", detail: str = "") -> None:
@@ -296,7 +299,9 @@ class Orchestrator:
             label = f"Researching the web: {t.question[:80]}"
             self.step(tid, label)
             try:
-                start_idx = len(self.web) + 1
+                with self._web_lock:
+                    start_idx = self._web_next
+                    self._web_next += 4  # run_research returns at most k=4 sources
                 sources = run_research(t.question, start_idx)
                 self.web.extend(sources)
                 self.step(tid, label, "done" if sources else "failed", f"{len(sources)} sources")
