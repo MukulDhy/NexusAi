@@ -10,8 +10,10 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import func, select
 
 from app.ai.gateway import get_gateway, load_user_route
+from app import features as fx
 from app.ai.research import research_available
 from app.api.deps import DB, Auth, Tenant, get_owned, require, TenantContext
+from app.features import feature_gate
 from app.api.errors import AppError, Conflict, Forbidden, NotFound
 from app.config import get_settings
 from app.models import Invitation, Membership, Organization, User, utcnow
@@ -84,7 +86,8 @@ def org_out(o: Organization, role: str | None = None) -> dict:
 
 @router.post("/orgs", status_code=201)
 def create_org(body: OrgCreate, auth: Auth, db: DB):
-    owned = db.scalar(select(func.count()).select_from(Membership).where(Membership.user_id == auth.user.id, Membership.role == "owner"))
+    owned = db.scalar(select(func.count()).select_from(Membership).join(Organization, Organization.id == Membership.org_id)
+                      .where(Membership.user_id == auth.user.id, Membership.role == "owner", Organization.deleted_at.is_(None)))
     if owned >= 10:
         raise AppError("You can own at most 10 workspaces.", code="limit", status=400)
     org = Organization(name=body.name, slug=_slug(db, body.name), settings={"web_research_enabled": False, "ai": {}})
@@ -95,7 +98,8 @@ def create_org(body: OrgCreate, auth: Auth, db: DB):
     auth.user.last_org_id = org.id
     audit(db, "org.created", org_id=org.id, actor_id=auth.user.id, actor_email=auth.user.email, ip=auth.ip,
           resource_type="organization", resource_id=org.id)
-    if body.with_demo_data:
+    # Demo data is offered only while the platform allows it (a new workspace has no overrides yet).
+    if body.with_demo_data and fx.is_enabled(db, None, "demo_data"):
         from app.services.demo import provision_demo
 
         provision_demo(db, org, auth.user.id)
@@ -104,7 +108,8 @@ def create_org(body: OrgCreate, auth: Auth, db: DB):
 
 @router.post("/orgs/switch")
 def switch_org(body: SwitchIn, auth: Auth, db: DB):
-    m = db.scalar(select(Membership).where(Membership.org_id == body.org_id, Membership.user_id == auth.user.id))
+    m = db.scalar(select(Membership).join(Organization, Organization.id == Membership.org_id)
+                  .where(Membership.org_id == body.org_id, Membership.user_id == auth.user.id, Organization.deleted_at.is_(None)))
     if not m:
         raise NotFound("Workspace not found.")
     auth.session.active_org_id = body.org_id
@@ -113,11 +118,13 @@ def switch_org(body: SwitchIn, auth: Auth, db: DB):
 
 
 @router.get("/org")
-def current_org(t: Tenant):
+def current_org(t: Tenant, db: DB):
     gw = get_gateway()
     personal = load_user_route(t.user_id) is not None
-    return {**org_out(t.org, t.role), "available_models": gw.available_models(), "model_defaults": gw.defaults,
-            "ai_enabled": personal or gw.enabled, "ai_source": "personal" if personal else ("deployment" if gw.enabled else None), "web_research_available": research_available(),
+    eff = fx.effective(db, t.org)
+    return {**org_out(t.org, t.role), "features": {k: v["enabled"] for k, v in eff.items()},
+            "available_models": gw.available_models(), "model_defaults": gw.defaults,
+            "ai_enabled": personal or gw.enabled, "ai_source": "personal" if personal else ("deployment" if gw.enabled else None), "web_research_available": research_available() and eff["research"]["enabled"],
             "permissions": sorted(p.value for p in Perm if t.can(p))}
 
 
@@ -173,6 +180,8 @@ def members(t: Tenant, db: DB):
 
 
 def _owner_count(db, org_id) -> int:
+    # Serialise concurrent role changes/removals so two owners cannot both demote/leave at once.
+    db.execute(select(Organization.id).where(Organization.id == org_id).with_for_update())
     return db.scalar(select(func.count()).select_from(Membership).where(Membership.org_id == org_id, Membership.role == "owner"))
 
 
@@ -215,7 +224,7 @@ def invitations(db: DB, t: TenantContext = require(Perm.MEMBERS_MANAGE)):
     return [{"id": str(i.id), "email": i.email, "role": i.role, "expires_at": i.expires_at.isoformat()} for i in rows]
 
 
-@router.post("/org/invitations", status_code=201)
+@router.post("/org/invitations", status_code=201, dependencies=[feature_gate("team_invites")])
 def invite(body: InviteIn, db: DB, t: TenantContext = require(Perm.MEMBERS_MANAGE)):
     if not can_assign(t.role, body.role):
         raise Forbidden("You cannot invite members with this role.")
@@ -249,6 +258,9 @@ def accept_invitation_for(db, user: User, token: str) -> Membership:
     inv = db.scalar(select(Invitation).where(Invitation.token_hash == hash_token(token)))
     if not inv or inv.accepted_at or inv.revoked_at or inv.expires_at < utcnow():
         raise AppError("This invitation is invalid or has expired.", code="invalid_invitation", status=400)
+    org = db.get(Organization, inv.org_id)
+    if not org or org.deleted_at:
+        raise AppError("This workspace no longer exists.", code="invalid_invitation", status=400)
     if inv.email != user.email:
         raise Forbidden("This invitation was sent to a different email address.")
     m = db.scalar(select(Membership).where(Membership.org_id == inv.org_id, Membership.user_id == user.id))
@@ -271,6 +283,8 @@ def preview_invitation(token: str, db: DB):
     if not inv or inv.accepted_at or inv.revoked_at or inv.expires_at < utcnow():
         raise AppError("This invitation is invalid or has expired.", code="invalid_invitation", status=400)
     org = db.get(Organization, inv.org_id)
+    if not org or org.deleted_at:
+        raise AppError("This invitation is invalid or has expired.", code="invalid_invitation", status=400)
     return {"org_name": org.name, "email": inv.email, "role": inv.role,
             "has_account": bool(db.scalar(select(User.id).where(User.email == inv.email)))}
 

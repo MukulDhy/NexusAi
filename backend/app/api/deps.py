@@ -72,8 +72,8 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
-def _rate_limit(key: str) -> None:
-    limit = get_settings().rate_limit_per_minute
+def _rate_limit(key: str, limit: int | None = None) -> None:
+    limit = limit if limit is not None else get_settings().rate_limit_per_minute
     now = time.monotonic()
     with _rl_lock:
         q = _rl[key]
@@ -82,6 +82,11 @@ def _rate_limit(key: str) -> None:
         if len(q) >= limit:
             raise RateLimited("Too many requests. Please slow down.")
         q.append(now)
+
+
+def auth_rate_limit(request: Request, scope: str) -> None:
+    """Throttle unauthenticated endpoints (login, register, password reset) per client IP."""
+    _rate_limit(f"{scope}:{client_ip(request)}", get_settings().auth_rate_limit_per_minute)
 
 
 _rl: dict[str, deque] = defaultdict(deque)

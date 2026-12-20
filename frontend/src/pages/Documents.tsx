@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Download, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router";
@@ -25,6 +25,7 @@ export default function Documents() {
   const list = useQuery<any>({
     queryKey: ["documents", q, old],
     queryFn: () => api.get(`/v1/documents?${new URLSearchParams({ ...(q ? { q } : {}), include_old_versions: String(old) })}`),
+    placeholderData: keepPreviousData,
     refetchInterval: (query) => ((query.state.data as any)?.documents || []).some((d: any) => ACTIVE.includes(d.status)) ? 2000 : false,
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ["documents"] });
@@ -45,7 +46,7 @@ export default function Documents() {
     }
   };
   const doReplace = async (files: FileList | null) => {
-    if (!files?.[0] || !replacing) return;
+    if (!files?.[0] || !replacing) { setReplacing(null); return; }
     const form = new FormData();
     form.append("file", files[0]);
     try {
@@ -71,8 +72,8 @@ export default function Documents() {
   return (
     <div className="mx-auto max-w-6xl px-8 py-8" onDragOver={(e) => { e.preventDefault(); if (manage) setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop}>
       <PageHeader title="Documents" description="Policies, contracts, reports and spreadsheets NexusAI can cite. Supported: PDF, DOCX, Markdown, TXT, CSV, XLSX."
-        actions={manage && <><input ref={fileRef} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => e.target.files && upload(e.target.files)} /><Button onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" /> Upload</Button></>} />
-      <input ref={replaceRef} type="file" accept={ACCEPT} className="hidden" onChange={(e) => doReplace(e.target.files)} />
+        actions={manage && <><input ref={fileRef} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => { if (e.target.files) upload(Array.from(e.target.files)); e.target.value = ""; }} /><Button onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" /> Upload</Button></>} />
+      <input ref={replaceRef} type="file" accept={ACCEPT} className="hidden" onChange={(e) => { const f = e.target.files; e.target.value = ""; doReplace(f); }} />
       {drag && <div className="mb-4 rounded-xl border-2 border-dashed border-brand-500 bg-brand-50 p-8 text-center text-sm text-brand-700">Drop files to upload</div>}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative w-72"><Search className="absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-400" /><input aria-label="Search documents" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by title or filename" className="w-full rounded-lg border border-slate-200 py-1.5 pr-2 pl-8 text-sm" /></div>

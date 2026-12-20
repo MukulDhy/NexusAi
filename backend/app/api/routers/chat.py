@@ -8,13 +8,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, or_, select
 
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
+from app.features import feature_gate
 from app.api.errors import AppError, NotFound
 from app.models import Conversation, Message, Run
 from app.security.rbac import Perm
 from app.services.chat import Caller, request_cancel, stream_answer
 from app.services.plans import check_quota
 
-router = APIRouter(prefix="/v1", tags=["chat"])
+router = APIRouter(prefix="/v1", tags=["chat"], dependencies=[feature_gate("chat")])
 
 
 class Strict(BaseModel):
@@ -160,7 +161,7 @@ def feedback(msg_id: uuid.UUID, body: FeedbackIn, db: DB, t: TenantContext = req
     return {"ok": True}
 
 
-@router.get("/messages/{msg_id}/export", response_class=PlainTextResponse)
+@router.get("/messages/{msg_id}/export", response_class=PlainTextResponse, dependencies=[feature_gate("exports")])
 def export_message(msg_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.CHAT)):
     m = get_owned(db, Message, msg_id, t)
     _own_conv(db, t, m.conversation_id)

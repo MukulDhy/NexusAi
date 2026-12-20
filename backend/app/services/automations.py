@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import session_scope
+from app.features import is_enabled
 from app.models import Automation, Connection, Membership, Notification, Organization, Report, User, utcnow
 from app.services import jobs
 from app.services.audit import audit
@@ -29,10 +30,15 @@ def next_run(cron: str, after: dt.datetime | None = None) -> dt.datetime:
 def validate_cron(cron: str) -> None:
     if not croniter.is_valid(cron):
         raise ValueError("Invalid schedule. Use a cron expression such as '0 9 * * 1' (Mondays 09:00 UTC).")
-    times = croniter(cron, utcnow())
-    a, b = times.get_next(dt.datetime), times.get_next(dt.datetime)
-    if (b - a) < dt.timedelta(hours=1):
-        raise ValueError("Schedules may run at most once per hour.")
+    # Look across a few days of occurrences: the first two can be far apart ("*/30 9 * * *" at 09:10) while
+    # later ones are 30 minutes apart.
+    times = croniter(cron, dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc))
+    prev = times.get_next(dt.datetime)
+    for _ in range(200):
+        nxt = times.get_next(dt.datetime)
+        if (nxt - prev) < dt.timedelta(hours=1):
+            raise ValueError("Schedules may run at most once per hour.")
+        prev = nxt
 
 
 def schedule_due(db: Session) -> int:
@@ -47,7 +53,7 @@ def schedule_due(db: Session) -> int:
         a.next_run_at = next_run(a.schedule, max(now, occurrence))
     # Daily data-retention sweep per org (idempotent per day)
     today = now.date().isoformat()
-    for org_id in db.scalars(select(Organization.id)):
+    for org_id in db.scalars(select(Organization.id)):  # includes deleted orgs: the sweep purges them after 7 days
         jobs.enqueue(db, org_id, "retention_sweep", {}, title="Data retention sweep",
                      idempotency_key=f"retention:{org_id}:{today}")
     return len(due)
@@ -75,6 +81,11 @@ def run_automation(ctx: jobs.JobContext) -> dict:
         a = db.get(Automation, aid)
         if not a or a.status != "active":
             return {"skipped": "automation not active"}
+        org = db.get(Organization, a.org_id)
+        if not org or org.deleted_at:
+            return {"skipped": "workspace deleted"}
+        if not is_enabled(db, org, "automations"):
+            return {"skipped": "automations are disabled for this workspace"}
         a.last_run_at = utcnow()
         if a.kind == "report":
             rep = Report(org_id=a.org_id, title=f"{a.name} — {utcnow().date().isoformat()}", kind=a.config.get("kind", "custom"),
@@ -102,8 +113,13 @@ def run_automation(ctx: jobs.JobContext) -> dict:
             col = cfg.get("column") or res["columns"][-1]
             value = res["rows"][0][res["columns"].index(col)]
             thr = float(cfg["threshold"])
-            breached = value is not None and ((cfg.get("comparison") == "below" and value < thr) or
-                                              (cfg.get("comparison", "above") == "above" and value > thr))
+            try:
+                num = float(value) if value is not None else None
+            except (TypeError, ValueError):
+                a.last_status = "failed"
+                raise ValueError(f"The alert column '{col}' did not return a number.") from None
+            breached = num is not None and ((cfg.get("comparison") == "below" and num < thr) or
+                                            (cfg.get("comparison", "above") == "above" and num > thr))
             if breached:
                 notify(db, a, f"Alert: {a.name}", f"{col} is {value} ({cfg.get('comparison', 'above')} threshold {thr}).",
                        f"{app_url}/app/automations")

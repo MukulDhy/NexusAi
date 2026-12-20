@@ -8,13 +8,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
+from app.features import feature_gate
 from app.api.errors import AppError, Forbidden
 from app.models import Approval, Automation, User, utcnow
 from app.security.rbac import Perm
 from app.services.approvals import execute, expire_stale
 from app.services.audit import audit
 
-router = APIRouter(prefix="/v1/approvals", tags=["approvals"])
+router = APIRouter(prefix="/v1/approvals", tags=["approvals"], dependencies=[feature_gate("approvals")])
 
 
 class DecisionIn(BaseModel):

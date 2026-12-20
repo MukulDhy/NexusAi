@@ -33,6 +33,7 @@ class Perm(str, Enum):
     RESEARCH = "research.use"
     VIEW = "content.view"  # see shared dashboards/reports, document list
     JOBS_VIEW = "jobs.view"
+    FEATURES_MANAGE = "features.manage"  # switch features on/off for the workspace
 
 
 _ANALYST = {Perm.CHAT, Perm.REPORTS_CREATE, Perm.DASHBOARDS_CREATE, Perm.RESEARCH, Perm.VIEW, Perm.JOBS_VIEW}
@@ -44,6 +45,7 @@ _ADMIN = _ANALYST | {
     Perm.AUDIT_VIEW,
     Perm.APPROVALS_DECIDE,
     Perm.AUTOMATIONS_MANAGE,
+    Perm.FEATURES_MANAGE,
 }
 
 ROLE_PERMS: dict[Role, set[Perm]] = {

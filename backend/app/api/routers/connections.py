@@ -8,12 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
+from app.features import ensure_enabled, feature_gate
 from app.api.errors import AppError, Conflict, NotFound
 from app.connectors.base import KINDS, SUPPORTED_KINDS, ConnectorError, build_connector, default_schemas, kind_info
 from app.connectors.sql_safety import SQLPolicyError
 from app.ai.sql_agent import execute_saved_sql
 from app.models import Connection, SchemaSnapshot, SemanticNote, utcnow
-from app.security.crypto import encrypt_secret
+from app.security.crypto import decrypt_secret, encrypt_secret
 from app.security.rbac import Perm
 from app.services import jobs
 from app.services.audit import audit
@@ -76,11 +77,20 @@ class QueryIn(Strict):
     sql: str = Field(min_length=1, max_length=20000)
 
 
+def _has_password(c: Connection) -> bool:
+    if not c.secret_encrypted:
+        return False
+    try:
+        return bool(decrypt_secret(c.secret_encrypted).get("password"))
+    except Exception:  # noqa: BLE001 - undecryptable secret: treat as missing
+        return False
+
+
 def conn_out(c: Connection, snap: SchemaSnapshot | None = None) -> dict:
     cfg = {k: v for k, v in (c.config or {}).items() if k != "password"}
     return {
         "id": str(c.id), "name": c.name, "kind": c.kind, "kind_label": SUPPORTED_KINDS.get(c.kind, c.kind),
-        "description": c.description, "config": cfg, "has_password": bool(c.secret_encrypted),
+        "description": c.description, "config": cfg, "has_password": _has_password(c),
         "status": c.status, "health": c.health, "health_message": c.health_message,
         "last_checked_at": c.last_checked_at.isoformat() if c.last_checked_at else None,
         "last_synced_at": c.last_synced_at.isoformat() if c.last_synced_at else None,
@@ -131,26 +141,33 @@ def _temp_connection(kind: str, cfg: ConnConfig) -> Connection:
     return Connection(kind=kind, config=_config_dict(kind, cfg), secret_encrypted=encrypt_secret({"password": cfg.password}))
 
 
-@router.post("/schemas")
-def discover_schemas(body: ConnTest, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+@router.post("/schemas", dependencies=[feature_gate("data_connections")])
+def discover_schemas(body: ConnTest, db: DB, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+    ensure_enabled(db, t.org, f"connector.{body.kind}")
     """List the schemas (or databases) available on an unsaved connection, so the client can choose."""
     try:
         return {"schemas": build_connector(_temp_connection(body.kind, body.config)).list_schemas()}
     except ConnectorError as e:
         raise AppError(str(e), code="connection_failed", status=400)
+    except Exception:  # noqa: BLE001 - driver errors may echo connection details; return a generic message
+        raise AppError("Could not read schemas from this data source.", code="connection_failed", status=400)
 
 
-@router.post("/test")
-def test_connection(body: ConnTest, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+@router.post("/test", dependencies=[feature_gate("data_connections")])
+def test_connection(body: ConnTest, db: DB, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+    ensure_enabled(db, t.org, f"connector.{body.kind}")
     temp = _temp_connection(body.kind, body.config)
     try:
         return build_connector(temp).test()
     except ConnectorError as e:
         return {"ok": False, "error": str(e)}
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "error": "Could not connect to the database."}
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[feature_gate("data_connections")])
 def create_connection(body: ConnCreate, db: DB, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
+    ensure_enabled(db, t.org, f"connector.{body.kind}")
     check_quota(db, t.org, "connections")
     if db.scalar(select(Connection.id).where(Connection.org_id == t.org_id, Connection.name == body.name)):
         raise Conflict("A data source with this name already exists.")
@@ -253,9 +270,10 @@ def check_health(conn_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.CON
     try:
         res = build_connector(c).test()
         c.health, c.health_message = "ok", ""
-    except ConnectorError as e:
-        res = {"ok": False, "error": str(e)}
-        c.health, c.health_message = "error", str(e)
+    except Exception as e:  # noqa: BLE001
+        msg = str(e) if isinstance(e, ConnectorError) else "Could not connect to the database."
+        res = {"ok": False, "error": msg}
+        c.health, c.health_message = "error", msg
     c.last_checked_at = utcnow()
     return res
 
@@ -328,7 +346,7 @@ def delete_note(conn_id: uuid.UUID, note_id: uuid.UUID, db: DB, t: TenantContext
     return {"ok": True}
 
 
-@router.post("/{conn_id}/query")
+@router.post("/{conn_id}/query", dependencies=[feature_gate("chat")])
 def run_query(conn_id: uuid.UUID, body: QueryIn, db: DB, t: TenantContext = require(Perm.CHAT)):
     """Run an inspected/edited query. Same policy gate as AI-generated SQL."""
     c = _get_visible(db, t, conn_id)

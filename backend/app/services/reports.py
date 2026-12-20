@@ -18,6 +18,7 @@ from sqlalchemy import select
 from app.ai.gateway import GatewayError, RunContext, get_gateway
 from app.ai.orchestrator import Orchestrator, build_scope
 from app.db import session_scope
+from app.features import ensure_enabled
 from app.models import Membership, Organization, Report, Run, utcnow
 from app.services import jobs
 from app.services.audit import audit
@@ -57,6 +58,7 @@ def generate_report(ctx: jobs.JobContext) -> dict:
         if not rep:
             return {"skipped": "report deleted"}
         org = db.get(Organization, rep.org_id)
+        ensure_enabled(db, org, "reports")
         role = db.scalar(select(Membership.role).where(Membership.org_id == rep.org_id,
                                                        Membership.user_id == rep.created_by)) or "viewer"
         scope = build_scope(db, org, rep.created_by, role, ctx.payload.get("source_ids"))

@@ -14,6 +14,7 @@ from __future__ import annotations
 import concurrent.futures as cf
 import logging
 import re
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -26,6 +27,7 @@ from sqlalchemy import select
 from app.ai import analytics, prompts
 from app.ai.gateway import Cancelled, GatewayError, NoModelConfigured, RunContext, get_gateway
 from app.ai.research import research_available, run_research
+from app.features import is_enabled
 from app.ai.retrieval import Hit, hybrid_search
 from app.ai.sql_agent import SQLOutcome, run_sql_task
 from app.db import session_scope
@@ -95,7 +97,7 @@ def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) ->
     if pinned:  # an explicit selection limits the agent to exactly those sources
         allowed = [c for c in allowed if str(c.id) in pinned]
     settings = (org.settings or {})
-    web_on = bool(settings.get("web_research_enabled")) and research_available()
+    web_on = bool(settings.get("web_research_enabled")) and research_available() and is_enabled(db, org, "research")
     has_docs = db.scalar(select(Document.id).where(Document.org_id == org.id, Document.status == "indexed").limit(1)) is not None
     return Scope(
         has_documents=has_docs,
@@ -118,6 +120,8 @@ class Orchestrator:
         self.analysis: list[dict] = []
         self.assumptions: list[str] = []
         self.limitations: list[str] = []
+        self._web_lock = threading.Lock()
+        self._web_next = 1  # citation ids are reserved per web task so parallel tasks never reuse one
 
     # ---------------- progress helpers ----------------
     def step(self, sid: str, label: str, status: str = "running", detail: str = "") -> None:
@@ -296,7 +300,9 @@ class Orchestrator:
             label = f"Researching the web: {t.question[:80]}"
             self.step(tid, label)
             try:
-                start_idx = len(self.web) + 1
+                with self._web_lock:
+                    start_idx = self._web_next
+                    self._web_next += 4  # run_research returns at most k=4 sources
                 sources = run_research(t.question, start_idx)
                 self.web.extend(sources)
                 self.step(tid, label, "done" if sources else "failed", f"{len(sources)} sources")

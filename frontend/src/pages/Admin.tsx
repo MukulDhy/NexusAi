@@ -6,10 +6,10 @@ import { api, fmtDate, fmtNumber } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 export default function Admin() {
-  const { can, me } = useAuth();
+  const { can, me, feature } = useAuth();
   const [tab, setTab] = useState("overview");
   const tabs = [{ id: "overview", label: "Overview" }, { id: "runs", label: "Runs & traces" }];
-  if (can("ai.configure")) tabs.push({ id: "evals", label: "Evaluations" });
+  if (can("ai.configure") && feature("evaluations")) tabs.push({ id: "evals", label: "Evaluations" });
   if (me?.user.is_platform_admin) tabs.push({ id: "platform", label: "Platform" });
   return (
     <div className="mx-auto max-w-7xl px-8 py-8">

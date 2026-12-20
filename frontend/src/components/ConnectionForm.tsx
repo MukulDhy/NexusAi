@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ArrowLeft, CheckCircle2, Layers, Loader2, XCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "../lib/auth";
 import { api } from "../lib/api";
 import { Button, ErrorBox, Input, Select, Textarea, Toggle, errMsg, useToast } from "./ui";
 
@@ -30,11 +31,13 @@ export function KindTile({ kind, size = "md" }: { kind: string; size?: "sm" | "m
 }
 
 export function useKinds() {
+  const { feature } = useAuth();
   const q = useQuery<any[]>({ queryKey: ["connection-kinds"], queryFn: () => api.get("/v1/connections/kinds"), staleTime: 300_000 });
   return useMemo(() => {
     const server = new Map((q.data || []).map((k: any) => [k.kind, k]));
-    return Object.values(KIND_UI).map((ui) => ({ ...ui, ...(server.get(ui.kind) || {}), available: server.has(ui.kind) }));
-  }, [q.data]);
+    return Object.values(KIND_UI).filter((ui) => feature(`connector.${ui.kind}`))
+      .map((ui) => ({ ...ui, ...(server.get(ui.kind) || {}), available: server.has(ui.kind) }));
+  }, [q.data, feature]);
 }
 
 type Cfg = {

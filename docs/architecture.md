@@ -11,7 +11,7 @@ Browser (React SPA)
 nginx (prod) / Vite proxy (dev) ── same origin ──► FastAPI API  ─────────────┐
                                                   │  routers → services      │
                                                   │  auth/tenancy deps       │
-                                                  │  model gateway ──► Anthropic / OpenAI / OpenAI-compatible
+                                                  │  model gateway ──► Anthropic / OpenAI / Gemini / OpenRouter / Ollama / any OpenAI-compatible
                                                   │  web research  ──► Tavily / Brave / SearXNG (optional)
                                                   ▼                          │
                                     PostgreSQL 16 + pgvector (app DB)        │
@@ -22,6 +22,7 @@ nginx (prod) / Vite proxy (dev) ── same origin ──► FastAPI API  ──
                               SKIP LOCKED queue       separate in prod)      │
                                                                              ▼
                                               Customer databases (read-only role, READ ONLY txn)
+                                              PostgreSQL, MySQL/MariaDB, SQL Server, MongoDB
                                               e.g. nexus_demo (synthetic)
 ```
 
@@ -34,7 +35,8 @@ It is one deployable backend, a modular monolith ([ADR 001](decisions/001.md)). 
 | API layer | `app/api/routers/*` | HTTP contract, input validation (Pydantic, `extra="forbid"`), permission checks, audit calls |
 | Auth & tenancy | `app/api/deps.py`, `app/security/*` | Session lookup, CSRF, rate limiting, active-workspace resolution, RBAC (`require(Perm.X)`), cross-tenant 404s |
 | Error contract | `app/api/errors.py` | `{code, message, request_id, retryable, details}`; no stack traces or internals leak |
-| Model gateway | `app/ai/gateway.py` | Provider adapters, fast/smart routing, structured JSON output validated by Pydantic (one repair retry), fallback on transient errors, per-run call budget, cost metering |
+| Feature switches | `app/features.py`, `app/api/routers/features.py` | Registry of switchable features, platform and workspace layers, the `feature_gate` route dependency (§4.7) |
+| Model gateway | `app/ai/gateway.py`, `app/api/routers/ai_keys.py` | Provider adapters, fast/smart routing, a user's personal provider key when they have one (§4.8), structured JSON output validated by Pydantic (one repair retry), fallback on transient errors, per-run call budget, cost metering |
 | Orchestrator | `app/ai/orchestrator.py` | Plans and executes an investigation, then synthesizes and verifies the answer (§4.2) |
 | SQL agent | `app/ai/sql_agent.py`, `app/connectors/policy.py`, `sql_safety.py`, `mongo_safety.py` | Schema selection, NL→SQL (PostgreSQL, MySQL, T-SQL) or NL→Mongo pipeline, policy validation, bounded repair, execution |
 | Retrieval | `app/ai/retrieval.py`, `app/ai/embeddings.py`, `app/ingestion/*` | Parsing, chunking, embeddings, hybrid search with ACL filtering |
@@ -43,7 +45,7 @@ It is one deployable backend, a modular monolith ([ADR 001](decisions/001.md)). 
 | Jobs | `app/services/jobs.py`, `app/worker.py` | Durable queue: idempotency keys, retries with backoff, stale-lock recovery, cooperative cancellation, progress |
 | Domain services | `app/services/*` | Documents, connections, chat streaming, reports, dashboards, automations, approvals, plans/quotas, mail outbox, retention, audit |
 | Evaluations | `app/evals/*` | Versioned datasets and a runner for the policy, retrieval, SQL, RAG and agent suites |
-| Frontend | `frontend/src` | 27 routes covering the 22 specified product areas; TanStack Query for server state; Recharts charts |
+| Frontend | `frontend/src` | Landing page, sign-in and sign-up, setup wizard, and 20 routes under `/app` (including the Admin console at `/app/admin-console`); TanStack Query for server state; Recharts charts. Navigation and pages follow the effective feature switches and the user's permissions |
 
 ## 3. Data model
 
@@ -55,17 +57,19 @@ All tenant-owned tables carry `org_id`. Every query is scoped by the server-reso
 - **Conversations:** `conversations` (private to their author, pinned `source_ids`), `messages` (content + JSON payload: steps, SQL artifacts, citations, analysis, verification, usage).
 - **Execution & cost:** `runs`, `tool_calls`, `model_calls` (tokens, cost, latency, prompt version), `usage_events` (idempotent), `billing_events`.
 - **Work:** `jobs`, `approvals`, `automations`, `notifications`, `email_outbox`.
+- **AI keys:** `user_ai_keys` (one row per user and provider: Fernet-encrypted key, hint, base URL, fast and smart model, active flag). Added in migration 0002.
+- **Platform:** `platform_settings` (key, JSON value, updated_by): platform-wide feature overrides. Not tenant-owned, so it has no `org_id`. Migration 0004. Workspace overrides live in `organizations.settings["features"]`.
 - **Insights:** `dashboards`, `widgets` (validated SQL, chart spec, layout, last result), `reports` (markdown + artifacts).
-- **Governance:** `audit_events` is append-only. A DB trigger rejects UPDATE, DELETE and TRUNCATE. Each row stores `prev_hash` and `hash` for a per-org SHA-256 chain, which `GET /v1/audit/verify` checks. Also `eval_runs`.
+- **Governance:** `audit_events` is append-only. A DB trigger rejects UPDATE, DELETE and TRUNCATE. Each row stores `prev_hash` and `hash` for a per-org SHA-256 chain, which `GET /v1/audit/verify` checks. Also `eval_runs`, which carry an `org_id` since migration 0003, so a workspace sees only its own runs (older runs that couldn't be attributed are visible to nobody).
 
-The schema is managed by Alembic (`backend/alembic/versions`).
+The schema is managed by Alembic (`backend/alembic/versions`): `0001_initial_schema`, `0002_user_ai_keys`, `0003_eval_run_org`, `0004_platform_settings`.
 
 ## 4. Key flows
 
 ### 4.1 Request lifecycle
 1. The middleware assigns a request id, records metrics and sets security headers.
-2. `get_auth` resolves the cookie (or Bearer) session, enforces the CSRF header on unsafe cookie requests, and applies the per-user rate limit.
-3. `get_tenant` resolves the active workspace from the session and re-checks membership on every request. `require(perm)` checks the role's permissions.
+2. `get_auth` resolves the cookie (or Bearer) session, enforces the CSRF header on unsafe cookie requests, and applies the per-user rate limit. Login, register and password-reset routes apply a per-client-IP limit (`auth_rate_limit_per_minute`) instead.
+3. `get_tenant` resolves the active workspace from the session and re-checks membership on every request. `require(perm)` checks the role's permissions. Routers of switchable features also carry `feature_gate(key)`, which returns 403 `feature_disabled` when the feature is off for the workspace.
 4. `get_owned` loads resources by `(id, org_id)`. A resource in another org returns 404, never 403, so ids can't be probed.
 5. The route mutates and writes audit events. The DB session commits *before* the response is sent (`Depends(get_db, scope="function")`), so a success response always means the write persisted.
 
@@ -77,7 +81,7 @@ The schema is managed by Alembic (`backend/alembic/versions`).
 3. **Plan** (fast model, JSON schema): the intent is one of chitchat, data, documents, research, mixed, clarify or out_of_scope. The plan has up to 5 tasks, each with a tool (`sql`, `docs`, `web`), plus requested analyses. Destructive requests are refused.
 4. **Authorize in code**: each task is checked against the caller's permitted sources (role access, pinned sources, connection status, the workspace web toggle, provider availability). The model never grants access.
 5. **Execute in parallel** (thread pool):
-   - *SQL*: select relevant tables from the permitted schema. The smart model writes SQL. The policy gate allows only a single SELECT, blocks forbidden functions and nodes, enforces the table and column allow-lists, expands `*` to permitted columns only, and adds a LIMIT. The statement then runs in a READ ONLY transaction with a timeout. On an error, repair is bounded at 1 + `sql_repair_attempts` tries.
+   - *SQL*: select relevant tables from the permitted schema. The smart model writes SQL. The policy gate allows only a single SELECT, blocks forbidden functions and nodes, enforces the table and column allow-lists (CTE names count as local only when scope analysis resolves them to a CTE, so a CTE that reads a restricted table is still checked), rejects whole-row references such as `to_jsonb(t)`, expands `*` to permitted columns only, and adds a LIMIT (a top-level LIMIT or TOP on SQL Server and MySQL, a wrapper elsewhere). The statement then runs in a READ ONLY transaction with a timeout. On an error, repair is bounded at 1 + `sql_repair_attempts` tries.
    - *Docs*: hybrid retrieval (pgvector cosine + Postgres full-text, fused with reciprocal rank fusion, ACL filtered in SQL). A grader checks relevance. If the passages are weak, the query is rewritten and retried once (corrective retrieval).
    - *Web*: only the short query goes to the search provider. Pages are fetched with SSRF protection and wrapped as untrusted data.
 6. **Analytics**: statistics computed in Python from the returned rows. These numbers come from code, not the model.
@@ -102,25 +106,49 @@ These actions create an `approval` with destination, details, risks and an expir
 
 Only owners and admins can decide, and not on their own requests unless they are an owner. Execution happens once, guarded by `executed_at`. Rejected, expired or cancelled approvals never execute.
 
+The approver approves a specific state, and execution checks it is unchanged:
+- A report send stores a SHA-256 of the report content in the approval. If the report was edited or regenerated since, the send fails and a new approval is needed.
+- An automation activation runs only if the automation is still `pending_approval` for that same approval. Changing the schedule or content of a pending automation cancels the pending request.
+
+Creating an approval requires the `approvals` feature to be on.
+
 ### 4.6 Reports, dashboards, automations
 - **Reports** run as a job: plan sections, run the orchestrator per section, then write an executive summary. Content is markdown with `<!-- chart:S1-Q1 -->` markers that resolve to stored SQL artifacts. Export to MD, HTML or DOCX.
-- **Dashboard widgets** store validated SQL. A refresh re-runs it through the same policy gate, applying the dashboard date range to the widget's date column. "Generate" plans widgets with the model and keeps only those whose SQL runs.
-- **Automations** (scheduled report, metric alert) use cron with a minimum interval of 1 hour. Each occurrence is enqueued once by idempotency key. Recipients must still be members at send time.
+- **Dashboard widgets** store validated SQL. A refresh re-runs it through the same policy gate, applying the dashboard date range (validated as `YYYY-MM-DD`) to the widget's date column. The last result is stored once and shared, so every read filters it per viewer: someone without access to the widget's source gets no SQL or rows, and a refresh by such a viewer leaves the stored result alone. Exports include only widgets the viewer can read. "Generate" plans widgets with the model and keeps only those whose SQL runs.
+- **Automations** (scheduled report, metric alert) use cron with a minimum interval of 1 hour. Each occurrence is enqueued once by idempotency key. Recipients must still be members at send time. The interval check inspects many consecutive occurrences, so patterns such as `*/30 9 * * *` are rejected. Runs are skipped if the workspace is deleted or the `automations` feature is off.
+
+### 4.7 Feature switches
+`app/features.py` holds a registry of 19 features (key, label, description, group, optional parent). State comes from two layers:
+
+- **Platform:** `backend/config/features.json` (or `NEXUS_FEATURES_FILE`), re-read when its modification time changes, overridden per key by the `platform_settings` row. A missing or invalid file means registry defaults (all on).
+- **Workspace:** `organizations.settings["features"]`, editable by roles with `features.manage` (owner, admin).
+
+`effective = platform AND workspace`, and a `connector.*` feature also needs its parent `data_connections`. `feature_gate(key)` is a route dependency that returns 403 `feature_disabled`. Services call `ensure_enabled` / `is_enabled` where work runs without a request: report and dashboard generation, evaluation runs, scheduled automation runs, approval creation, and the orchestrator's web tool. `GET /v1/org` returns the effective map so the frontend can hide navigation, wrap pages in a `Gate`, and skip wizard steps. Changes are audited as `feature.updated`. See [guide chapter 8](guide/08-admin-console-and-feature-switches.md) and [ADR 008](decisions/008-feature-switches.md).
+
+### 4.8 Personal AI keys
+A user stores a provider key (Claude, OpenAI, Gemini, OpenRouter, or an Ollama address) through `/v1/me/ai-keys`. The key is encrypted with the same Fernet/HKDF scheme as data-source passwords and is never returned (only a four-character hint). When a run starts, the gateway loads the requesting user's active key, if any, and uses it for every model call of that run, in any workspace. Without one, it falls back to the deployment's configured provider. The OpenAI adapter sends `max_completion_tokens` to `api.openai.com` (newer models reject `max_tokens`) and `max_tokens` to compatible servers. Custom base URLs must be http(s), carry no credentials, and not resolve to link-local, unspecified or multicast addresses, and can be disabled with `NEXUS_AI_ALLOW_CUSTOM_BASE_URLS=false`. See [ADR 009](decisions/009-personal-ai-keys.md).
+
+### 4.9 Data connectors
+Each engine is a connector (`app/connectors/`). `config.schemas` holds the schemas (or databases, for MySQL and MongoDB) the client chose. Introspection, prompts and validation see only those. See [ADR 007](decisions/007-multi-database-connectors.md).
 
 ## 5. Security model
 
 | Threat | Control |
 |---|---|
-| Cross-tenant access | Org resolved server-side from the session; every query filtered by `org_id`; 404 on foreign ids; tests in `test_tenancy.py` |
+| Cross-tenant access | Org resolved server-side from the session; every query filtered by `org_id` (including evaluation runs); 404 on foreign ids; tests in `test_tenancy.py` and `test_review_fixes.py` |
 | Privilege escalation | Code-level RBAC (`ROLE_PERMS`); a role can only assign roles below its own (owners excepted); last-owner protection |
-| Destructive or exfiltrating SQL | sqlglot policy (single SELECT, function deny-list, allow-lists, star expansion over permitted columns only) → READ ONLY transaction + timeout → SELECT-only DB role recommended |
-| Credential exposure | Data-source passwords encrypted at rest (Fernet, key derived from `NEXUS_SECRET_KEY` with HKDF), never returned by the API, never placed in prompts; logs pass through a redacting formatter |
+| Destructive or exfiltrating SQL | sqlglot policy (single SELECT, function deny-list, allow-lists with CTE-aware table resolution, no whole-row references, star expansion over permitted columns only) → READ ONLY transaction + timeout → SELECT-only DB role recommended |
+| Credential exposure | Data-source passwords and personal AI keys encrypted at rest (Fernet, key derived from `NEXUS_SECRET_KEY` with HKDF), never returned by the API, never placed in prompts; logs pass through a redacting formatter |
 | Prompt injection | Retrieved documents and web pages are delimited as untrusted data; tools are authorized in code; external actions require human approval |
 | SSRF via research | URL scheme and host checks; private, loopback and link-local addresses blocked after DNS resolution; size and time limits |
-| Session attacks | HttpOnly, SameSite=Lax cookies (Secure in production); only token hashes stored; CSRF header; login lockout after 8 failures for 15 min; no account enumeration on login or reset; password change revokes other sessions |
+| Stale or tampered approvals | Report content hash and automation state are re-checked at execution (§4.5) |
+| Cached data shown to the wrong viewer | Dashboard widget results are filtered per viewer on read, export and refresh |
+| Spreadsheet formula injection | Audit CSV export prefixes cells starting with `=`, `+`, `-`, `@`, tab or CR |
+| Metadata or internal services via model addresses | Personal model server URLs are validated and link-local addresses rejected (checked at save time only) |
+| Session attacks | HttpOnly, SameSite=Lax cookies (Secure in production); only token hashes stored; CSRF header; login lockout after 8 failures for 15 min; per-IP limit on register, login and password reset; no account enumeration on login or reset; password change revokes other sessions |
 | Duplicate side effects on retry | Idempotency keys on jobs, usage events, plan changes and automation occurrences; `executed_at` on approvals |
 | Tampering with history | Append-only audit table (DB trigger) + per-org hash chain verification |
 | Runaway cost | Plan quotas checked before work; monthly budget; per-run model-call budget; usage metering by model |
 
 ## 6. Observability
-Every request has an `X-Request-ID`, which also appears in error bodies and audit events. Logs are JSON with secrets redacted. Runs record latency, time to first token, cost and status. Tool and model calls are traced per run (**Monitoring → Runs & traces**). `GET /health` and `GET /ready` (with a DB check) serve load balancers. Process metrics are exposed in the admin overview. A Prometheus/OpenTelemetry exporter is deferred.
+Every request has an `X-Request-ID`, which also appears in error bodies and audit events. Logs are JSON with secrets redacted. Runs record latency, time to first token, cost and status. Tool and model calls are traced per run (**Monitoring → Runs & traces**). `GET /health` and `GET /ready` (with a DB check) serve load balancers. Process metrics are exposed in the admin overview. Jobs are visible to owners and admins in full and to other members only for jobs they created. A Prometheus/OpenTelemetry exporter is deferred.

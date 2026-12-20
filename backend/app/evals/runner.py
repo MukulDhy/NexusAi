@@ -26,6 +26,7 @@ from app.connectors.base import build_connector
 from app.connectors.sql_safety import SQLPolicyError, allowed_schema_map, validate_sql
 from app.db import session_scope
 from app.evals import dataset as ds
+from app.features import ensure_enabled
 from app.models import Connection, EvalRun, Organization
 from app.services import jobs
 from app.services.connections import latest_snapshot
@@ -181,6 +182,7 @@ def run_evals(ctx: jobs.JobContext) -> dict:
     summaries = {}
     with session_scope() as db:
         org = db.get(Organization, ctx.org_id)
+        ensure_enabled(db, org, "evaluations")
         conn = db.scalar(select(Connection).where(Connection.org_id == org.id, Connection.is_demo))
         if not conn:
             raise ValueError("Evaluations need the demo data source in this workspace.")
@@ -207,6 +209,6 @@ def run_evals(ctx: jobs.JobContext) -> dict:
                 out = suite_agent(org, user_id)
             else:
                 continue
-            db.add(EvalRun(suite=name, dataset_version=ds.VERSION, model_config_label=label, summary=out["summary"], results=out["results"]))
+            db.add(EvalRun(org_id=ctx.org_id, suite=name, dataset_version=ds.VERSION, model_config_label=label, summary=out["summary"], results=out["results"]))
             summaries[name] = out["summary"]
     return {"dataset_version": ds.VERSION, "model": label, "summaries": summaries}

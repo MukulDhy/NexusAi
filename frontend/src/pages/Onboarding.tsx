@@ -9,13 +9,22 @@ import { Button, ErrorBox, Input, Stepper, errMsg, useToast } from "../component
 import { api, fmtBytes } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-const STEPS = ["Workspace", "Your AI key", "Connect data", "Upload policies", "Start asking"];
+const STEP_DEFS = [
+  { id: "workspace", label: "Workspace", feature: "" },
+  { id: "ai", label: "Your AI key", feature: "personal_ai_keys" },
+  { id: "connect", label: "Connect data", feature: "data_connections" },
+  { id: "upload", label: "Upload policies", feature: "documents" },
+  { id: "done", label: "Start asking", feature: "" },
+];
 const ACCEPT = ".pdf,.docx,.md,.markdown,.txt,.csv,.xlsx";
 
 export default function Onboarding() {
-  const { me } = useAuth();
+  const { me, feature } = useAuth();
   const nav = useNavigate();
+  // Steps for features an administrator switched off are skipped.
+  const steps = STEP_DEFS.filter((s) => !s.feature || feature(s.feature));
   const [step, setStep] = useState(0);
+  const cur = steps[Math.min(step, steps.length - 1)].id;
   const [demo, setDemo] = useState(true);
   return (
     <div className="min-h-full bg-slate-50 bg-grid">
@@ -24,13 +33,14 @@ export default function Onboarding() {
         {(me?.organizations.length || 0) > 0 && step === 0 && <button className="text-sm text-slate-500 hover:text-slate-700" onClick={() => nav("/app")}>Back to my workspace</button>}
       </header>
       <main className="mx-auto max-w-4xl px-6 pb-16">
-        <div className="mb-6 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm"><Stepper steps={STEPS} current={step} /></div>
+        <div className="mb-6 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm"><Stepper steps={steps.map((s) => s.label)} current={step} /></div>
         <div key={step} className="animate-fade-up rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
-          {step === 0 && <WorkspaceStep demo={demo} setDemo={setDemo} onNext={() => setStep(1)} />}
-          {step === 1 && <AIKeyStep onNext={() => setStep(2)} />}
-          {step === 2 && <ConnectStep demo={demo} onNext={() => setStep(3)} />}
-          {step === 3 && <UploadStep onNext={() => setStep(4)} />}
-          {step === 4 && <DoneStep demo={demo} />}
+          {cur === "workspace" && <WorkspaceStep demo={demo} setDemo={setDemo} onNext={() => setStep(1)} />}
+          {cur === "ai" && <AIKeyStep onNext={() => setStep(step + 1)} />}
+          {cur === "connect" && <ConnectStep demo={demo} onNext={() => setStep(step + 1)} />}
+          {cur === "upload" && <UploadStep onNext={() => setStep(step + 1)} />}
+          {cur === "done" && <DoneStep demo={demo} />}
+          {step >= 2 && <div className="mt-6 border-t border-slate-100 pt-4"><button type="button" className="text-sm text-slate-500 hover:text-slate-700" onClick={() => setStep(step - 1)}>← Back</button></div>}
         </div>
       </main>
     </div>
@@ -196,6 +206,7 @@ function UploadStep({ onNext }: { onNext: () => void }) {
 
 function DoneStep({ demo }: { demo: boolean }) {
   const nav = useNavigate();
+  const { feature } = useAuth();
   const ideas = demo
     ? ["Why did Electronics revenue fall in Q3 2026?", "Which products have the highest return rate, and what does the refund policy say?", "Show monthly revenue by category for 2026"]
     : ["What tables do I have and what do they contain?", "Show the top 10 customers by total order value", "Summarise our refund policy"];
@@ -205,7 +216,7 @@ function DoneStep({ demo }: { demo: boolean }) {
       <h2 className="mt-4 text-2xl font-semibold text-slate-900">You're ready to talk to your data</h2>
       <p className="mx-auto mt-1 max-w-lg text-sm text-slate-500">Ask in plain language. NexusAI plans the investigation, runs read-only queries, reads your policies and cites every source.</p>
       <div className="mx-auto mt-6 grid max-w-2xl gap-2">
-        {ideas.map((q) => (
+        {feature("chat") && ideas.map((q) => (
           <button key={q} onClick={() => nav("/app/chat", { state: { ask: q } })} className="card-hover flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm text-slate-700 hover:border-brand-500">
             {q} <ArrowRight className="h-4 w-4 text-brand-500" />
           </button>

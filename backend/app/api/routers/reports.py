@@ -1,5 +1,6 @@
 """Reports: generate (background), view, edit, regenerate, share, export, send (approval)."""
 
+import hashlib
 import uuid
 from typing import Literal
 
@@ -9,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import or_, select
 
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
+from app.features import feature_gate
 from app.api.errors import AppError, Forbidden, NotFound
 from app.models import Job, Report, utcnow
 from app.security.rbac import Perm
@@ -18,7 +20,7 @@ from app.services.audit import audit
 from app.services.plans import check_quota
 from app.services.reports import to_docx, to_html
 
-router = APIRouter(prefix="/v1/reports", tags=["reports"])
+router = APIRouter(prefix="/v1/reports", tags=["reports"], dependencies=[feature_gate("reports")])
 
 KINDS = ["daily", "weekly", "monthly_financial", "customer", "product", "market_research", "inventory", "executive", "custom"]
 TEMPLATES = {
@@ -158,11 +160,11 @@ def delete_report(rid: uuid.UUID, db: DB, t: TenantContext = require(Perm.VIEW))
     return {"ok": True}
 
 
-@router.get("/{rid}/export")
+@router.get("/{rid}/export", dependencies=[feature_gate("exports")])
 def export(rid: uuid.UUID, db: DB, t: TenantContext = require(Perm.VIEW), format: Literal["md", "html", "docx"] = "md"):
     r = _get(db, t, rid)
     audit(db, "report.exported", **t.audit_kwargs(), resource_type="report", resource_id=r.id, details={"format": format})
-    name = "".join(ch if ch.isalnum() else "-" for ch in r.title)[:60] or "report"
+    name = "".join(ch if (ch.isascii() and ch.isalnum()) else "-" for ch in r.title)[:60] or "report"
     if format == "html":
         return Response(to_html(r), media_type="text/html", headers={"Content-Disposition": f'attachment; filename="{name}.html"'})
     if format == "docx":
@@ -182,7 +184,8 @@ def send(rid: uuid.UUID, body: SendIn, db: DB, t: TenantContext = require(Perm.R
         db, t.org_id, t.user_id, "send_report", f"Email report '{r.title}'",
         reason=f"{t.user.full_name or t.user.email} wants to email this report.",
         details={"report_id": str(r.id), "report_title": r.title, "recipients": recipients, "message": body.message,
-                 "content_chars": len(r.content_md)},
+                 "content_chars": len(r.content_md),
+                 "content_sha256": hashlib.sha256(r.content_md.encode()).hexdigest()},
         destination=", ".join(recipients),
         risks=["The full report text, including business figures, leaves NexusAI by email.",
                "Recipients outside the organisation can forward it."],

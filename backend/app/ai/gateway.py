@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import urlparse
 import logging
 import re
 import threading
@@ -181,13 +182,18 @@ class OpenAICompatProvider:
         self.usage_in_stream = usage_in_stream
         self.json_format = json_format
 
+    @property
+    def uses_max_completion_tokens(self) -> bool:
+        return self.name == "openai" and urlparse(self.base_url).hostname == "api.openai.com"
+
     def complete(self, model, system, messages, *, max_tokens, effort, json_mode, on_text, cancel) -> LLMResult:
         body = {
             "model": model,
             "messages": [{"role": "system", "content": system}, *messages],
-            "max_tokens": max_tokens,
             "stream": True,
         }
+        # OpenAI's newer (reasoning) models reject max_tokens; compatible servers still expect it.
+        body["max_completion_tokens" if self.uses_max_completion_tokens else "max_tokens"] = max_tokens
         if self.usage_in_stream:
             body["stream_options"] = {"include_usage": True}
         if json_mode and self.json_format:
@@ -211,7 +217,10 @@ class OpenAICompatProvider:
                         data = line[5:].strip()
                         if data == "[DONE]":
                             break
-                        evt = json.loads(data)
+                        try:
+                            evt = json.loads(data)
+                        except ValueError:
+                            continue  # keep-alive or non-JSON line from a compatible server
                         if evt.get("usage"):
                             usage = evt["usage"]
                         for ch in evt.get("choices") or []:

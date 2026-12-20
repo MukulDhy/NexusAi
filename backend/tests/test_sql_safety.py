@@ -57,3 +57,31 @@ def test_multiple_statements_and_comments_rejected():
         validate_sql("SELECT 1; SELECT 2", SCHEMA, max_rows=10)
     with pytest.raises(SQLPolicyError):
         validate_sql("SELECT * FROM orders -- ; DELETE FROM orders\n; DELETE FROM orders", SCHEMA, max_rows=10)
+
+
+def test_cte_cannot_shadow_a_restricted_table():
+    restricted = allowed_schema_map(TABLES, {"tables": {"public.orders": ["*"]}})
+    with pytest.raises(SQLPolicyError):
+        validate_sql("WITH customers AS (SELECT * FROM customers) SELECT * FROM customers", restricted, max_rows=10)
+    with pytest.raises(SQLPolicyError):
+        validate_sql("WITH a AS (SELECT * FROM customers), customers AS (SELECT 1 AS x) SELECT * FROM a", restricted, max_rows=10)
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT to_jsonb(c) FROM customers c",
+    "SELECT row_to_json(customers) FROM customers",
+    "SELECT c::text FROM customers c",
+    "SELECT (c).email FROM customers c",
+    "SELECT c FROM customers c",
+])
+def test_whole_row_references_cannot_bypass_column_allow_list(sql):
+    restricted = allowed_schema_map(TABLES, {"tables": {"public.customers": ["customer_id", "region"]}})
+    with pytest.raises(SQLPolicyError):
+        validate_sql(sql, restricted, max_rows=10)
+
+
+def test_mysql_limit_is_applied_without_a_derived_table():
+    schema = allowed_schema_map(TABLES, None)
+    vq = validate_sql("SELECT o.order_id, i.order_id FROM orders o JOIN order_items i ON i.order_id = o.order_id",
+                      schema, max_rows=10, dialect="mysql")
+    assert vq.sql.rstrip().endswith("LIMIT 11") and "nexus_q" not in vq.sql

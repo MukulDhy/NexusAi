@@ -9,13 +9,14 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.deps import DB, Tenant, require, TenantContext
+from app.features import feature_gate
 from app.api.errors import AppError
 from app.models import BillingEvent, ModelCall, UsageEvent, utcnow
 from app.security.rbac import Perm
 from app.services.audit import audit
 from app.services.plans import PLANS, current_usage, limits_for
 
-router = APIRouter(prefix="/v1/billing", tags=["billing"])
+router = APIRouter(prefix="/v1/billing", tags=["billing"], dependencies=[feature_gate("billing")])
 
 
 class PlanIn(BaseModel):

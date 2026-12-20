@@ -10,6 +10,7 @@ RUN pip install -r requirements.txt
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+COPY config ./config
 COPY docker-entrypoint.sh ./
 RUN useradd --create-home --uid 10001 nexus && mkdir -p /app/storage && chown -R nexus /app/storage && chmod +x docker-entrypoint.sh
 USER nexus

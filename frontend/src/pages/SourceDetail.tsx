@@ -1,10 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { ArrowLeft, Key, Link2, Lock, Play, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Key, Link2, Lock, Play, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { ChartView, DataTable } from "../components/Chart";
-import { Badge, Button, Card, EmptyState, ErrorBox, Input, Modal, PageHeader, Select, Spinner, StatusBadge, Tabs, Textarea, Toggle, errMsg, useToast } from "../components/ui";
+import { BackLink, Badge, Button, Card, EmptyState, ErrorBox, Input, Modal, PageHeader, Select, Spinner, StatusBadge, Tabs, Textarea, Toggle, errMsg, useToast } from "../components/ui";
 import { api, fmtDate, fmtNumber } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { ConnectionForm, IncludedSchemas, KindTile } from "../components/ConnectionForm";
@@ -18,23 +18,27 @@ export default function SourceDetail() {
   const [tab, setTab] = useState("schema");
   const [editing, setEditing] = useState(false);
   const [version, setVersion] = useState<number | undefined>();
-  const schema = useQuery<any>({ queryKey: ["schema", id, version], queryFn: () => api.get(`/v1/connections/${id}/schema${version ? `?version=${version}` : ""}`) });
+  const schema = useQuery<any>({ queryKey: ["schema", id, version], queryFn: () => api.get(`/v1/connections/${id}/schema${version ? `?version=${version}` : ""}`), placeholderData: keepPreviousData });
   const manage = can("connections.manage");
   const c = schema.data?.connection;
   const refresh = () => { qc.invalidateQueries({ queryKey: ["schema", id] }); qc.invalidateQueries({ queryKey: ["connections"] }); };
 
-  const check = useMutation({ mutationFn: () => api.post(`/v1/connections/${id}/check`), onSuccess: (r) => { toast(r.ok ? "Connection healthy." : `Check failed: ${r.error}`, r.ok ? "ok" : "error"); refresh(); } });
+  const check = useMutation({ mutationFn: () => api.post(`/v1/connections/${id}/check`), onSuccess: (r) => { toast(r.ok ? "Connection healthy." : `Check failed: ${r.error}`, r.ok ? "ok" : "error"); refresh(); }, onError: (e) => toast(errMsg(e), "error") });
   const sync = useMutation({
     mutationFn: () => api.post(`/v1/connections/${id}/refresh`),
     onSuccess: async (r) => {
       toast("Schema refresh queued.");
-      for (let i = 0; i < 30; i++) {
-        await new Promise((res) => setTimeout(res, 1500));
-        const j = await api.get(`/v1/jobs/${r.job_id}`);
-        if (["succeeded", "failed", "cancelled"].includes(j.status)) {
-          toast(j.status === "succeeded" ? "Schema refreshed." : `Refresh ${j.status}: ${j.error || ""}`, j.status === "succeeded" ? "ok" : "error");
-          break;
+      try {
+        for (let i = 0; i < 30; i++) {
+          await new Promise((res) => setTimeout(res, 1500));
+          const j = await api.get(`/v1/jobs/${r.job_id}`);
+          if (["succeeded", "failed", "cancelled"].includes(j.status)) {
+            toast(j.status === "succeeded" ? "Schema refreshed." : `Refresh ${j.status}: ${j.error || ""}`, j.status === "succeeded" ? "ok" : "error");
+            break;
+          }
         }
+      } catch (e) {
+        toast(errMsg(e), "error");
       }
       setVersion(undefined);
       refresh();
@@ -42,13 +46,13 @@ export default function SourceDetail() {
     onError: (e) => toast(errMsg(e), "error"),
   });
   const setStatus = useMutation({ mutationFn: (status: string) => api.patch(`/v1/connections/${id}`, { status }), onSuccess: refresh, onError: (e) => toast(errMsg(e), "error") });
-  const remove = useMutation({ mutationFn: () => api.del(`/v1/connections/${id}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ["connections"] }); nav("/app/sources"); } });
+  const remove = useMutation({ mutationFn: () => api.del(`/v1/connections/${id}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ["connections"] }); nav("/app/sources", { replace: true }); }, onError: (e) => toast(errMsg(e), "error") });
 
   if (schema.isLoading) return <Spinner />;
   if (schema.error) return <div className="p-8"><ErrorBox error={schema.error} /></div>;
   return (
     <div className="mx-auto max-w-7xl px-8 py-8">
-      <Link to="/app/sources" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700"><ArrowLeft className="h-4 w-4" /> Data sources</Link>
+      <BackLink to="/app/sources">Data sources</BackLink>
       <PageHeader title={<span className="flex items-center gap-3"><KindTile kind={c.kind} size="sm" />{c.name}</span>}
         description={<span className="flex flex-wrap items-center gap-2">{c.kind_label} · {c.config.host}:{c.config.port}/{c.config.database} · <StatusBadge status={c.health} /> {c.is_demo && <Badge color="violet">demo</Badge>} {c.status !== "active" && <StatusBadge status={c.status} />}</span>}
         actions={manage && <>
@@ -80,7 +84,8 @@ export default function SourceDetail() {
 function SchemaExplorer({ data, version, setVersion }: { data: any; version?: number; setVersion: (v?: number) => void }) {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(data.tables[0] ? `${data.tables[0].schema}.${data.tables[0].name}` : null);
-  const tables = data.tables.filter((t: any) => !q || `${t.schema}.${t.name}`.includes(q.toLowerCase()) || t.columns.some((c: any) => c.name.includes(q.toLowerCase())));
+  const needle = q.trim().toLowerCase();
+  const tables = data.tables.filter((t: any) => !needle || `${t.schema}.${t.name}`.toLowerCase().includes(needle) || t.columns.some((c: any) => c.name.toLowerCase().includes(needle)));
   const t = data.tables.find((x: any) => `${x.schema}.${x.name}` === sel);
   const notesFor = (target: string) => data.notes.filter((n: any) => n.target === target);
   if (!data.tables.length) return <EmptyState title="No schema discovered yet">Refresh the schema to discover tables.</EmptyState>;
@@ -158,7 +163,7 @@ function QueryRunner({ connId, disabled, conn, tables }: { connId: string; disab
   return (
     <div className="space-y-4">
       <Card title={label} actions={<Button size="sm" onClick={() => run.mutate()} loading={run.isPending} disabled={disabled || !sql.trim()}><Play className="h-3.5 w-3.5" /> Run</Button>}>
-        <textarea aria-label={mongo ? "MongoDB query" : "SQL query"} spellCheck={false} value={sql} onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run.mutate(); }}
+        <textarea aria-label={mongo ? "MongoDB query" : "SQL query"} spellCheck={false} value={sql} onChange={(e) => setSql(e.target.value)} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !disabled && !run.isPending && sql.trim()) run.mutate(); }}
           className="h-44 w-full rounded-lg border border-slate-200 bg-slate-900 p-3 font-mono text-[13px] text-slate-100 outline-none" />
         <p className="mt-2 text-xs text-slate-500">
           {mongo
@@ -218,7 +223,7 @@ function Glossary({ connId, notes, tables, manage, onChange }: { connId: string;
           </table>
         </div>
       )}
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? "Edit glossary entry" : "New glossary entry"} footer={<><Button variant="secondary" onClick={() => setEdit(null)}>Cancel</Button><Button onClick={() => save.mutate()} loading={save.isPending}>Save</Button></>}>
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? "Edit glossary entry" : "New glossary entry"} footer={<><Button variant="secondary" onClick={() => setEdit(null)}>Cancel</Button><Button onClick={() => save.mutate()} loading={save.isPending} disabled={!edit?.target?.trim() || !edit?.description?.trim()}>Save</Button></>}>
         {edit && (
           <div className="space-y-3">
             <Select label="Kind" value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value })}><option value="metric">Metric</option><option value="table">Table</option><option value="column">Column</option></Select>

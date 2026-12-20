@@ -13,7 +13,7 @@ const PRESETS = [
 ];
 
 export default function Automations() {
-  const { can } = useAuth();
+  const { can, feature } = useAuth();
   const manage = can("automations.manage");
   const qc = useQueryClient();
   const toast = useToast();
@@ -46,7 +46,7 @@ export default function Automations() {
               <Button size="sm" variant="secondary" onClick={() => setHist(a)}>History</Button>
               {manage && <>
                 {a.status === "active" ? <Button size="sm" variant="secondary" onClick={() => act.mutate({ id: a.id, action: "pause" })}><Pause className="h-3.5 w-3.5" /> Pause</Button>
-                  : a.status !== "pending_approval" && <Button size="sm" variant="secondary" onClick={() => act.mutate({ id: a.id, action: "activate" })}><Play className="h-3.5 w-3.5" /> Activate</Button>}
+                  : a.status !== "pending_approval" && feature("approvals") && <Button size="sm" variant="secondary" onClick={() => act.mutate({ id: a.id, action: "activate" })}><Play className="h-3.5 w-3.5" /> Activate</Button>}
                 {a.status === "active" && <Button size="sm" variant="secondary" onClick={() => act.mutate({ id: a.id, action: "run" })}>Run now</Button>}
                 <Button size="sm" variant="ghost" aria-label="Delete automation" onClick={() => confirm(`Delete "${a.name}"?`) && act.mutate({ id: a.id, action: "delete" })}><Trash2 className="h-3.5 w-3.5" /></Button>
               </>}
@@ -90,7 +90,7 @@ function NewAutomation({ onClose, onDone }: { onClose: () => void; onDone: () =>
   });
   const toggleR = (id: string) => setF({ ...f, recipients: f.recipients.includes(id) ? f.recipients.filter((x: string) => x !== id) : [...f.recipients, id] });
   return (
-    <Modal open onClose={onClose} title="New automation" wide footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => m.mutate()} loading={m.isPending} disabled={!f.name}>Create draft</Button></>}>
+    <Modal open onClose={onClose} title="New automation" wide footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => m.mutate()} loading={m.isPending} disabled={!f.name.trim() || (f.kind === "report" ? f.prompt.trim().length < 10 : !f.sql.trim() || f.threshold === "" || !(f.connection_id || conns.data?.length))}>Create draft</Button></>}>
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <Input label="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />

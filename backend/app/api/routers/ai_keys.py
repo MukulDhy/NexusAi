@@ -5,6 +5,8 @@ dashboards, evaluations they start), in any workspace they belong to. Keys are e
 never returned to the browser, never logged and never put into prompts. Only a 4-character hint is shown.
 """
 
+import ipaddress
+import socket
 import uuid
 from typing import Literal
 from urllib.parse import urlparse
@@ -15,13 +17,14 @@ from sqlalchemy import select
 
 from app.ai.gateway import PROVIDER_CATALOG, GatewayError, list_provider_models
 from app.api.deps import DB, Auth
+from app.features import feature_gate
 from app.api.errors import AppError, NotFound
 from app.config import get_settings
 from app.models import UserAIKey, utcnow
 from app.security.crypto import decrypt_secret, encrypt_secret
 from app.services.audit import audit
 
-router = APIRouter(prefix="/v1/me/ai-keys", tags=["ai-keys"])
+router = APIRouter(prefix="/v1/me/ai-keys", tags=["ai-keys"], dependencies=[feature_gate("personal_ai_keys")])
 
 ProviderName = Literal["anthropic", "openai", "gemini", "openrouter", "ollama"]
 
@@ -59,6 +62,13 @@ def _base_url(provider: str, url: str) -> str:
     p = urlparse(url)
     if p.scheme not in ("http", "https") or not p.hostname or p.username or p.password:
         raise AppError("Enter an http(s) address such as http://localhost:11434/v1.", code="invalid_input", status=422)
+    try:  # cloud metadata endpoints (169.254.169.254) and similar link-local services are never a model server
+        for info_ in socket.getaddrinfo(p.hostname, None):
+            ip = ipaddress.ip_address(info_[4][0].split("%")[0])
+            if ip.is_link_local or ip.is_unspecified or ip.is_multicast:
+                raise AppError("That address is not allowed.", code="invalid_input", status=422)
+    except (socket.gaierror, ValueError):
+        pass  # unresolved here; the provider call will report that it cannot be reached
     return url.rstrip("/")
 
 

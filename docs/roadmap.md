@@ -8,17 +8,19 @@ This page tracks the phased plan, what is implemented and verified, and what is 
 |---|---|---|
 | R1: Foundation | Auth, workspaces, RBAC, tenancy isolation, PostgreSQL connections with schema discovery, NL→SQL with safety controls, chat with streaming, cancel, edit, regenerate and feedback, document RAG with citations, audit log, quotas | Implemented |
 | Beta | Agent orchestration with planning and corrective retrieval, multi-source synthesis, deterministic analytics and forecasting, charts, dashboards, reports with export, automations, approvals, web research, model gateway management, background jobs, admin monitoring, evaluations | Implemented |
+| Post-beta | Multi-database connectors with client-chosen schemas, personal per-user AI keys, redesigned frontend (landing page, setup wizard), security and correctness hardening from code review, and the admin console with platform and workspace feature switches | Implemented |
 | R3 | Knowledge graph, multimodal (OCR and image understanding), analytics code sandbox, MCP/external integrations | Deferred (see below) |
 
 ## Verification performed
 
-- **Backend test suite:** 61 tests passing against PostgreSQL with a deterministic fake model. They cover auth flows, tenant isolation, SQL policy, document ingestion and versioning, chat orchestration (including abstention, refusal, bounded repair and multi-source answers), approvals, automation exactly-once scheduling, dashboards, reports, billing idempotency and audit immutability.
+- **Backend test suite:** 120 passed, 3 skipped against PostgreSQL with a deterministic fake model. They cover auth flows, tenant isolation, SQL policy (including the CTE and whole-row cases), the MySQL, SQL Server and MongoDB safety layers and query shaping, personal AI keys, document ingestion and versioning, chat orchestration (including abstention, refusal, bounded repair and multi-source answers), approvals and their integrity checks, automation exactly-once scheduling, dashboards and per-viewer filtering, reports, billing idempotency, audit immutability, job visibility, evaluation scoping, and feature switches (platform, workspace, 403 `feature_disabled`). The 3 skipped tests are live-connector tests that need `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO`.
 - **Frontend:** `tsc` typecheck and production build pass.
 - **End-to-end smoke test** through the dev proxy, without a model provider: register, then create a workspace with demo data. Schema discovery runs (10 tables), a manual query executes and a DELETE is rejected. Seven documents are indexed. Chat streams cited passages in no-model mode. A dashboard widget is built from SQL and the layout is saved. Audit chain verification and the billing and admin endpoints all respond.
 - **Docker:** `docker compose --profile full up` builds and starts db, api, worker and web. The same smoke test passes through nginx on :8080, with migrations applied by the API container and documents indexed by the separate worker container.
 
 ## Not yet verified
 
+- MySQL, SQL Server and MongoDB against live servers (the live tests are skipped unless configured). Query shaping and safety are covered by unit tests.
 - Answers from a live LLM provider (Anthropic, OpenAI or a compatible server). The gateway adapters follow the official SDK and API contracts but were exercised only through the fake provider.
 - Model-quality evaluation scores (they need a configured model).
 - Web research against a live search provider.
@@ -41,6 +43,17 @@ This page tracks the phased plan, what is implemented and verified, and what is 
 - **Rate limiting:** in-process. With several API replicas, limits apply per replica. A shared store (Redis) would be needed for global limits.
 - **Observability export:** metrics are visible in-app. There is no Prometheus or OpenTelemetry exporter yet.
 - **Scheduling:** cron is evaluated in UTC.
+- **Feature switches:** switching off `personal_ai_keys` does not remove keys users already saved (they are still used). Switching off `documents` does not stop answers from using indexed documents. Existing data sources keep working when `data_connections` or a `connector.*` switch is turned off. With `approvals` off, emailing a report and activating an automation cannot be done. `demo_data` is platform-level only. There is no UI to grant platform admin; set `users.is_platform_admin` in the database. The Docker image does not include `config/features.json` (mount a file and set `NEXUS_FEATURES_FILE`, or use the console).
+
+### Known gaps found in review and deliberately left open
+- **Proxy addresses:** client IPs come from the socket address. Behind a proxy not trusted via `--proxy-headers`, all users share one per-IP limit. The Docker image trusts forwarded headers from any address.
+- **Stale-job double run:** a job locked for more than 15 minutes is re-queued and may run twice if it was only slow.
+- **Quota race:** concurrent queued reports can pass the quota check together and exceed the limit slightly.
+- **Fallback stream repeat:** when a fallback model takes over mid-stream, already streamed text can repeat.
+- **Compressed uploads:** no protection against zip bombs in DOCX and XLSX beyond the upload size limit.
+- **DNS rebinding:** personal Ollama addresses are resolved and checked when saved, not on every call.
+- **Editing a source:** "Test connection" on the edit form does not use the stored password.
+- **Retention:** the workspace retention period cannot be cleared after it is set.
 
 ## Deferred (Release 3)
 
@@ -59,5 +72,6 @@ This page tracks the phased plan, what is implemented and verified, and what is 
 | Org isolation | Server-side org resolution, `org_id` scoping, 404 on foreign ids (tested) |
 | Credentials protected | Encrypted at rest, never returned, never in prompts or logs |
 | No duplicate external actions | Idempotency keys + approval `executed_at` (tested) |
-| Approvals gate external actions | Report email and automation activation require approval; rejected or expired requests never run (tested) |
+| Approvals gate external actions | Report email and automation activation require approval; rejected or expired requests never run; an edited report or changed automation is refused at execution (tested) |
+| Administrators control which features are active | Platform and workspace switches, enforced in the API and reflected in the UI (tested) |
 | Auditability | Append-only, hash-chained audit log with verification and CSV export (tested) |

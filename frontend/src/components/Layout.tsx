@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   Activity, Bell, BookOpen, Bot, ChevronsUpDown, ClipboardCheck, Database, FileText, Gauge, Globe, Home, LayoutDashboard,
-  ListChecks, LogOut, Receipt, ScrollText, Settings, ShieldCheck, Sparkles, Timer, Users,
+  ListChecks, LogOut, Receipt, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Timer, Users,
 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
@@ -10,29 +10,30 @@ import { api, fmtDate } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { Badge, Spinner, useToast } from "./ui";
 
-type Item = { to: string; label: string; icon: any; perm?: string; end?: boolean };
+type Item = { to: string; label: string; icon: any; perm?: string; feature?: string; end?: boolean };
 const NAV: { title?: string; items: Item[] }[] = [
   { items: [
     { to: "/app", label: "Home", icon: Home, end: true },
-    { to: "/app/chat", label: "Ask NexusAI", icon: Bot, perm: "chat.use" },
-    { to: "/app/research", label: "Research", icon: Globe, perm: "research.use" },
+    { to: "/app/chat", label: "Ask NexusAI", icon: Bot, perm: "chat.use", feature: "chat" },
+    { to: "/app/research", label: "Research", icon: Globe, perm: "research.use", feature: "research" },
   ] },
   { title: "Knowledge", items: [
     { to: "/app/sources", label: "Data sources", icon: Database, perm: "content.view" },
-    { to: "/app/documents", label: "Documents", icon: BookOpen, perm: "content.view" },
+    { to: "/app/documents", label: "Documents", icon: BookOpen, perm: "content.view", feature: "documents" },
   ] },
   { title: "Insights", items: [
-    { to: "/app/dashboards", label: "Dashboards", icon: LayoutDashboard, perm: "content.view" },
-    { to: "/app/reports", label: "Reports", icon: FileText, perm: "content.view" },
-    { to: "/app/automations", label: "Automations", icon: Timer, perm: "content.view" },
+    { to: "/app/dashboards", label: "Dashboards", icon: LayoutDashboard, perm: "content.view", feature: "dashboards" },
+    { to: "/app/reports", label: "Reports", icon: FileText, perm: "content.view", feature: "reports" },
+    { to: "/app/automations", label: "Automations", icon: Timer, perm: "content.view", feature: "automations" },
   ] },
   { title: "Operations", items: [
-    { to: "/app/approvals", label: "Approvals", icon: ClipboardCheck, perm: "content.view" },
+    { to: "/app/approvals", label: "Approvals", icon: ClipboardCheck, perm: "content.view", feature: "approvals" },
     { to: "/app/jobs", label: "Jobs", icon: ListChecks, perm: "jobs.view" },
     { to: "/app/team", label: "Team", icon: Users, perm: "content.view" },
-    { to: "/app/billing", label: "Usage & billing", icon: Receipt, perm: "content.view" },
-    { to: "/app/audit", label: "Audit log", icon: ScrollText, perm: "audit.view" },
+    { to: "/app/billing", label: "Usage & billing", icon: Receipt, perm: "content.view", feature: "billing" },
+    { to: "/app/audit", label: "Audit log", icon: ScrollText, perm: "audit.view", feature: "audit_log" },
     { to: "/app/admin", label: "Monitoring", icon: Activity, perm: "audit.view" },
+    { to: "/app/admin-console", label: "Admin console", icon: SlidersHorizontal, perm: "features.manage" },
     { to: "/app/settings", label: "Settings", icon: Settings },
   ] },
 ];
@@ -53,8 +54,9 @@ function WorkspaceSwitcher() {
     mutationFn: (id: string) => api.post("/v1/orgs/switch", { org_id: id }),
     onSuccess: async () => {
       setOpen(false);
-      qc.clear();
-      await qc.invalidateQueries();
+      // Drop every workspace-scoped cache but keep the session so the shell does not unmount.
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" && q.queryKey[0] !== "org" });
+      await qc.invalidateQueries({ queryKey: ["me"] });
       nav("/app");
     },
     onError: (e: any) => toast(e.message, "error"),
@@ -89,6 +91,15 @@ function Notifications() {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
   const nav = useNavigate();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", h);
+    document.addEventListener("keydown", k);
+    return () => { document.removeEventListener("mousedown", h); document.removeEventListener("keydown", k); };
+  }, [open]);
   const q = useQuery<any[]>({ queryKey: ["notifications"], queryFn: () => api.get("/v1/notifications"), refetchInterval: 30_000 });
   const unread = (q.data || []).filter((n) => !n.read).length;
   const readAll = useMutation({ mutationFn: () => api.post("/v1/notifications/read-all"), onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }) });
@@ -99,8 +110,8 @@ function Notifications() {
     if (n.link) nav(n.link.startsWith("http") ? new URL(n.link).pathname : n.link);
   };
   return (
-    <div className="relative">
-      <button onClick={() => setOpen(!open)} className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
+    <div className="relative" ref={ref}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
         <Bell className="h-5 w-5" />
         {unread > 0 && <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">{unread}</span>}
       </button>
@@ -127,15 +138,15 @@ function Notifications() {
 }
 
 export default function Layout() {
-  const { me, org, can } = useAuth();
+  const { me, org, can, feature } = useAuth();
   const qc = useQueryClient();
   const nav = useNavigate();
-  const pending = useQuery<any[]>({ queryKey: ["approvals", "pending"], queryFn: () => api.get("/v1/approvals?status=pending"), refetchInterval: 60_000, enabled: can("content.view") });
+  const pending = useQuery<any[]>({ queryKey: ["approvals", "pending"], queryFn: () => api.get("/v1/approvals?status=pending"), refetchInterval: 60_000, enabled: can("content.view") && feature("approvals") });
   const logout = async () => {
     await api.post("/v1/auth/logout").catch(() => {});
     qc.clear();
     qc.setQueryData(["me"], null);
-    nav("/login");
+    nav("/login", { replace: true });
   };
   return (
     <div className="flex h-full">
@@ -147,7 +158,7 @@ export default function Layout() {
         <div className="px-3"><WorkspaceSwitcher /></div>
         <nav className="mt-3 flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
           {NAV.map((g, i) => {
-            const items = g.items.filter((it) => !it.perm || can(it.perm));
+            const items = g.items.filter((it) => (!it.perm || can(it.perm)) && (!it.feature || feature(it.feature)));
             if (!items.length) return null;
             return (
               <div key={i} className="mt-3">
@@ -167,12 +178,12 @@ export default function Layout() {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center justify-end gap-2 border-b border-slate-200 bg-white/90 px-5 backdrop-blur">
-          {can("chat.use") && (
+          {can("chat.use") && feature("chat") && (
             <Link to="/app/chat" className="mr-auto inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-500 transition hover:border-brand-500 hover:bg-white hover:text-slate-800">
               <Sparkles className="h-4 w-4 text-brand-500" /> Ask anything about your data or policies…
             </Link>
           )}
-          {!org?.ai_enabled && <Link to="/app/settings?tab=ai-keys" title="Add your own API key to turn on AI answers"><Badge color="amber">Add your AI key</Badge></Link>}
+          {!org?.ai_enabled && feature("personal_ai_keys") && <Link to="/app/settings?tab=ai-keys" title="Add your own API key to turn on AI answers"><Badge color="amber">Add your AI key</Badge></Link>}
           {me?.user.is_platform_admin && <Badge color="violet"><ShieldCheck className="h-3 w-3" /> Platform admin</Badge>}
           <Notifications />
           <div className="mx-1 h-6 w-px bg-slate-200" />

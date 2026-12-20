@@ -43,7 +43,8 @@ def _scan(node, depth: int = 0) -> None:
 
 
 def _projection(fields: dict) -> dict:
-    proj = {f: 1 for f in fields if f != "_id"}
+    # MongoDB rejects a $project that names both a path and one of its sub-paths ("address" and "address.city").
+    proj = {f: 1 for f in fields if f != "_id" and not any(f.startswith(p + ".") for p in fields)}
     proj["_id"] = 1 if "_id" in fields else 0
     return proj
 

@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Code2, Copy, Download, ExternalLink, FileText, Globe,
@@ -7,6 +7,7 @@ import {
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, download } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { ChartView, DataTable } from "./Chart";
 import { AnswerMarkdown } from "./Markdown";
 import { Button, Modal, Select, errMsg, useToast } from "./ui";
@@ -45,6 +46,7 @@ export function Steps({ steps, live }: { steps: Step[]; live?: boolean }) {
 export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: string; highlight?: boolean }) {
   const [showSql, setShowSql] = useState(false);
   const [save, setSave] = useState(false);
+  const { feature } = useAuth();
   return (
     <div id={`art-${q.id}`} className={clsx("mt-3 rounded-xl border bg-white p-3", highlight ? "border-brand-500 ring-2 ring-brand-100" : "border-slate-200")}>
       <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
@@ -54,7 +56,7 @@ export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: s
         </div>
         <div className="flex gap-1.5">
           <button onClick={() => setShowSql(!showSql)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><Code2 className="h-3.5 w-3.5" /> SQL</button>
-          {messageId && q.status === "ok" && <button onClick={() => setSave(true)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><LayoutDashboard className="h-3.5 w-3.5" /> Save to dashboard</button>}
+          {messageId && q.status === "ok" && feature("dashboards") && <button onClick={() => setSave(true)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><LayoutDashboard className="h-3.5 w-3.5" /> Save to dashboard</button>}
         </div>
       </div>
       {showSql && <pre className="mb-2 max-h-60 overflow-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">{q.sql || "—"}</pre>}
@@ -79,6 +81,7 @@ export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: s
 function SaveToDashboard({ open, onClose, messageId, sqlId, defaultTitle }: { open: boolean; onClose: () => void; messageId: string; sqlId: string; defaultTitle: string }) {
   const toast = useToast();
   const nav = useNavigate();
+  const qc = useQueryClient();
   const dashes = useQuery<any[]>({ queryKey: ["dashboards"], queryFn: () => api.get("/v1/dashboards") });
   const editable = (dashes.data || []).filter((d) => d.can_edit);
   const [dash, setDash] = useState("");
@@ -93,6 +96,7 @@ function SaveToDashboard({ open, onClose, messageId, sqlId, defaultTitle }: { op
     },
     onSuccess: (id) => {
       toast("Widget added.");
+      qc.invalidateQueries({ queryKey: ["dashboards"] });
       onClose();
       nav(`/app/dashboards/${id}`);
     },
@@ -227,6 +231,7 @@ export function AnswerBody({ content, payload, messageId, onSuggest }: { content
 }
 
 export function AnswerActions({ msg, isLast, onRegenerate }: { msg: any; isLast: boolean; onRegenerate: () => void }) {
+  const { feature } = useAuth();
   const toast = useToast();
   const [fb, setFb] = useState<number | null>(msg.feedback ?? null);
   const [copied, setCopied] = useState(false);
@@ -244,8 +249,8 @@ export function AnswerActions({ msg, isLast, onRegenerate }: { msg: any; isLast:
   const u = msg.payload?.usage;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1 text-slate-400">
-      <button title="Copy" aria-label="Copy answer" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={() => { navigator.clipboard.writeText(msg.content); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}</button>
-      <button title="Export as Markdown" aria-label="Export as Markdown" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={() => download(`/v1/messages/${msg.id}/export`, "answer.md").catch((e) => toast(errMsg(e), "error"))}><Download className="h-4 w-4" /></button>
+      <button title="Copy" aria-label="Copy answer" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={() => { navigator.clipboard.writeText(msg.content).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => toast("Could not copy to the clipboard.", "error")); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}</button>
+      {feature("exports") && <button title="Export as Markdown" aria-label="Export as Markdown" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={() => download(`/v1/messages/${msg.id}/export`, "answer.md").catch((e) => toast(errMsg(e), "error"))}><Download className="h-4 w-4" /></button>}
       <button title="Helpful" aria-label="Mark helpful" aria-pressed={fb === 1} className={clsx("rounded p-1 hover:bg-slate-100", fb === 1 ? "text-emerald-600" : "hover:text-slate-600")} onClick={() => send(fb === 1 ? 0 : 1)}><ThumbsUp className="h-4 w-4" /></button>
       <button title="Not helpful" aria-label="Mark not helpful" aria-pressed={fb === -1} className={clsx("rounded p-1 hover:bg-slate-100", fb === -1 ? "text-red-600" : "hover:text-slate-600")} onClick={() => (fb === -1 ? send(0) : setAskWhy(true))}><ThumbsDown className="h-4 w-4" /></button>
       {isLast && <button title="Regenerate" aria-label="Regenerate answer" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={onRegenerate}><RefreshCw className="h-4 w-4" /></button>}

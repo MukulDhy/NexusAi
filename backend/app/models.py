@@ -561,6 +561,7 @@ class AuditEvent(Base):
 class EvalRun(Base):
     __tablename__ = "eval_runs"
     id: Mapped[uuid.UUID] = uuid_pk()
+    org_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), index=True, nullable=True)
     suite: Mapped[str] = mapped_column(String(48))
     dataset_version: Mapped[str] = mapped_column(String(32))
     model_config_label: Mapped[str] = mapped_column(String(200), default="")
@@ -584,4 +585,14 @@ class UserAIKey(Base):
     model_smart: Mapped[str] = mapped_column(String(200), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = ts()
+    updated_at: Mapped[datetime] = ts()
+
+
+class PlatformSetting(Base):
+    """Platform-wide key/value settings (e.g. feature-switch overrides set by platform admins)."""
+
+    __tablename__ = "platform_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     updated_at: Mapped[datetime] = ts()

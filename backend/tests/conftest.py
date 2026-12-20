@@ -9,6 +9,7 @@ os.environ["NEXUS_ENV"] = "test"
 os.environ.setdefault("NEXUS_DATABASE_URL", "postgresql+psycopg://nexus:nexus_dev_password@localhost:55432/nexus_test")
 os.environ["NEXUS_STORAGE_DIR"] = tempfile.mkdtemp(prefix="nexus-test-")
 os.environ["NEXUS_RATE_LIMIT_PER_MINUTE"] = "100000"
+os.environ["NEXUS_AUTH_RATE_LIMIT_PER_MINUTE"] = "100000"
 for k in ("NEXUS_ANTHROPIC_API_KEY", "NEXUS_OPENAI_API_KEY", "NEXUS_COMPAT_BASE_URL", "NEXUS_SEARCH_PROVIDER"):
     os.environ[k] = ""
 

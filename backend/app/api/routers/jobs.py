@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from sqlalchemy import select
 
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
-from app.api.errors import AppError
+from app.api.errors import AppError, NotFound
 from app.models import Job, utcnow
 from app.security.rbac import Perm
 from app.services.audit import audit
@@ -41,7 +41,10 @@ def list_jobs(db: DB, t: TenantContext = require(Perm.JOBS_VIEW), status: str | 
 
 @router.get("/{job_id}")
 def get_job(job_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.VIEW)):
-    return job_out(get_owned(db, Job, job_id, t))
+    j = get_owned(db, Job, job_id, t)
+    if t.role not in ("owner", "admin") and j.created_by != t.user_id:
+        raise NotFound("Not found.")  # same visibility rule as the list endpoint
+    return job_out(j)
 
 
 def _check_owner(j: Job, t: Tenant):

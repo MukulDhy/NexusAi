@@ -2,6 +2,7 @@
 with the viewer's current permissions."""
 
 import csv
+import datetime as dt
 import io
 import json
 import uuid
@@ -11,12 +12,15 @@ from fastapi import APIRouter
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
+from sqlalchemy.orm import object_session
+from sqlglot.errors import SqlglotError
 
 from app.connectors.base import kind_info
 from app.ai.charts import CHART_TYPES, build_chart, retype_chart
 from app.ai.gateway import GatewayError, RunContext, get_gateway
 from app.ai.sql_agent import execute_saved_sql, run_sql_task
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
+from app.features import ensure_enabled, feature_gate
 from app.api.errors import AppError, Forbidden, NotFound
 from app.connectors.base import ConnectorError
 from app.connectors.sql_safety import SQLPolicyError
@@ -26,7 +30,7 @@ from app.services import jobs
 from app.services.audit import audit
 from app.services.plans import check_quota, record_usage
 
-router = APIRouter(prefix="/v1/dashboards", tags=["dashboards"])
+router = APIRouter(prefix="/v1/dashboards", tags=["dashboards"], dependencies=[feature_gate("dashboards")])
 
 
 class Strict(BaseModel):
@@ -85,10 +89,22 @@ def _get(db, t: Tenant, dash_id: uuid.UUID, edit: bool = False) -> Dashboard:
     return d
 
 
-def widget_out(w: Widget) -> dict:
+NO_ACCESS = {"error": "You don't have access to this widget's data source."}
+
+
+def _accessible_connections(db, t: Tenant) -> set[uuid.UUID]:
+    """Data sources the viewer may read. Cached widget results are stored once and shown to everyone the
+    dashboard is shared with, so they must be filtered per viewer."""
+    rows = db.scalars(select(Connection).where(Connection.org_id == t.org_id)).all()
+    return {c.id for c in rows if t.can_access_source(c.access_roles)}
+
+
+def widget_out(w: Widget, allowed: set[uuid.UUID] | None = None) -> dict:
+    visible = allowed is None or (w.connection_id is not None and w.connection_id in allowed)
     return {"id": str(w.id), "title": w.title, "connection_id": str(w.connection_id) if w.connection_id else None,
-            "sql": w.sql, "chart": w.chart, "layout": w.layout, "date_column": w.date_column,
-            "result": w.last_result, "refreshed_at": w.refreshed_at.isoformat() if w.refreshed_at else None}
+            "sql": w.sql if visible else "", "chart": w.chart, "layout": w.layout, "date_column": w.date_column,
+            "result": w.last_result if visible else NO_ACCESS,
+            "refreshed_at": w.refreshed_at.isoformat() if w.refreshed_at else None}
 
 
 def dash_out(d: Dashboard, t: Tenant, full: bool = False) -> dict:
@@ -96,7 +112,8 @@ def dash_out(d: Dashboard, t: Tenant, full: bool = False) -> dict:
            "date_range": d.date_range, "created_by": str(d.created_by), "can_edit": _can_edit(d, t),
            "widget_count": len(d.widgets), "created_at": d.created_at.isoformat(), "updated_at": d.updated_at.isoformat()}
     if full:
-        out["widgets"] = [widget_out(w) for w in d.widgets]
+        allowed = _accessible_connections(object_session(d), t)
+        out["widgets"] = [widget_out(w, allowed) for w in d.widgets]
     return out
 
 
@@ -144,8 +161,10 @@ def _refresh_widget(db, t: Tenant, d: Dashboard, w: Widget) -> None:
     if not conn or conn.org_id != t.org_id:
         w.last_result = {"error": "The data source was removed."}
         return
-    if not t.can_access_source(conn.access_roles) or conn.status != "active":
-        w.last_result = {"error": "You don't have access to this widget's data source."}
+    if not t.can_access_source(conn.access_roles):
+        return  # keep the stored result: it belongs to everyone who can read this source, not to this viewer
+    if conn.status != "active":
+        w.last_result = {"error": "This widget's data source is disabled."}
         return
     try:
         res = execute_saved_sql(conn, db, _apply_date_range(w.sql, w.date_column, d.date_range, conn.kind))
@@ -156,6 +175,8 @@ def _refresh_widget(db, t: Tenant, d: Dashboard, w: Widget) -> None:
         w.refreshed_at = utcnow()
     except (SQLPolicyError, ConnectorError) as e:
         w.last_result = {"error": str(e)}
+    except (ValueError, SqlglotError) as e:  # malformed date range or saved query that no longer parses
+        w.last_result = {"error": f"This widget could not be refreshed: {str(e)[:200]}"}
 
 
 @router.get("")
@@ -192,7 +213,13 @@ def update_dashboard(dash_id: uuid.UUID, body: DashUpdate, db: DB, t: TenantCont
         audit(db, "dashboard.shared" if body.visibility == "org" else "dashboard.unshared", **t.audit_kwargs(),
               resource_type="dashboard", resource_id=d.id)
     if body.date_range is not None:
-        d.date_range = {k: v for k, v in body.date_range.items() if k in ("start", "end") and v}
+        rng = {k: v for k, v in body.date_range.items() if k in ("start", "end") and v}
+        try:
+            for v in rng.values():
+                dt.date.fromisoformat(v)
+        except (TypeError, ValueError):
+            raise AppError("Dates must be in YYYY-MM-DD format.", code="invalid_input", status=422)
+        d.date_range = rng
     if body.layout is not None:
         by_id = {str(w.id): w for w in d.widgets}
         for item in body.layout:
@@ -258,7 +285,7 @@ def add_widget(dash_id: uuid.UUID, body: WidgetIn, db: DB, t: TenantContext = re
     if w.last_result.get("error") and not body.message_id:
         raise AppError(w.last_result["error"], code="widget_failed", status=400)
     d.updated_at = utcnow()
-    return widget_out(w)
+    return widget_out(w, _accessible_connections(db, t))
 
 
 @router.patch("/{dash_id}/widgets/{widget_id}")
@@ -279,7 +306,7 @@ def update_widget(dash_id: uuid.UUID, widget_id: uuid.UUID, body: WidgetUpdate, 
             w.chart = {k: v for k, v in new.items() if k != "data"}
         else:
             w.chart = {"type": body.chart_type}
-    return widget_out(w)
+    return widget_out(w, _accessible_connections(db, t))
 
 
 @router.delete("/{dash_id}/widgets/{widget_id}")
@@ -310,14 +337,16 @@ def generate(dash_id: uuid.UUID, body: GenerateIn, db: DB, t: TenantContext = re
     return {"job_id": str(job.id)}
 
 
-@router.get("/{dash_id}/export")
+@router.get("/{dash_id}/export", dependencies=[feature_gate("exports")])
 def export(dash_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.VIEW), format: Literal["json", "csv"] = "json"):
     d = _get(db, t, dash_id)
     audit(db, "dashboard.exported", **t.audit_kwargs(), resource_type="dashboard", resource_id=d.id, details={"format": format})
+    allowed = _accessible_connections(db, t)
+    widgets = [w for w in d.widgets if w.connection_id in allowed]  # never export data the viewer cannot read
     if format == "csv":
         buf = io.StringIO()
         wr = csv.writer(buf)
-        for w in d.widgets:
+        for w in widgets:
             res = w.last_result or {}
             wr.writerow([f"# {w.title}"])
             if res.get("columns"):
@@ -328,7 +357,7 @@ def export(dash_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.VIEW), fo
                         headers={"Content-Disposition": f'attachment; filename="dashboard-{d.id}.csv"'})
     spec = {"name": d.name, "description": d.description, "date_range": d.date_range,
             "widgets": [{"title": w.title, "sql": w.sql, "chart": w.chart, "layout": w.layout,
-                         "result": {k: (w.last_result or {}).get(k) for k in ("columns", "rows")}} for w in d.widgets]}
+                         "result": {k: (w.last_result or {}).get(k) for k in ("columns", "rows")}} for w in widgets]}
     return Response(json.dumps(spec, indent=2, default=str), media_type="application/json",
                     headers={"Content-Disposition": f'attachment; filename="dashboard-{d.id}.json"'})
 
@@ -360,6 +389,7 @@ def generate_dashboard_job(ctx: jobs.JobContext) -> dict:
     with session_scope() as db:
         d = db.get(Dashboard, dash_id)
         org = db.get(Organization, ctx.org_id)
+        ensure_enabled(db, org, "dashboards")
         scope = build_scope(db, org, uuid.UUID(ctx.payload["user_id"]), ctx.payload["role"])
         ai = (org.settings or {}).get("ai", {})
         if not d or not scope.connections:

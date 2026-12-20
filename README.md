@@ -1,6 +1,6 @@
 # NexusAI
 
-NexusAI is a multi-tenant business-intelligence assistant. It connects to PostgreSQL databases and business documents, answers questions with an auditable multi-step agent, and shows the SQL, sources and assumptions behind every number. You can turn answers into dashboards, reports and scheduled automations. Admin controls cover roles, approvals, quotas and a tamper-evident audit log.
+NexusAI is a multi-tenant business-intelligence assistant. It connects to PostgreSQL, MySQL/MariaDB, SQL Server and MongoDB databases and to business documents, answers questions with an auditable multi-step agent, and shows the SQL, sources and assumptions behind every number. You can turn answers into dashboards, reports and scheduled automations. Admin controls cover roles, approvals, quotas, a tamper-evident audit log and an **admin console** where administrators switch features on and off for the platform or a workspace.
 
 It is a modular monolith: a FastAPI backend with an in-process or separate job worker, a React single-page app, and PostgreSQL with pgvector for everything stored, including vectors.
 
@@ -26,7 +26,7 @@ npm install
 npm run dev                                                 # http://localhost:5173 (proxies /v1 to :8000)
 ```
 
-Open http://localhost:5173, create an account, and create a workspace with **Include demo data** checked. Emails such as verification links and invitations aren't sent in development. Read them under **Settings → Dev mailbox**, or in the API log.
+Open http://localhost:5173 (the landing page), choose **Get started free**, create an account, and let the setup wizard create a workspace with **Include demo data** checked. Emails such as verification links and invitations aren't sent in development. Read them under **Settings → Dev mailbox**, or in the API log.
 
 ### Enabling AI
 
@@ -45,6 +45,15 @@ NEXUS_ANTHROPIC_API_KEY=...      # smart: claude-opus-5-5, fast: claude-haiku-5-
 
 Web research also needs `NEXUS_SEARCH_PROVIDER` (tavily, brave or searxng) and its key, plus the **Settings → AI & research** toggle in each workspace.
 
+### Feature switches
+Every major feature (chat, documents, web research, dashboards, reports, exports, automations, approvals, evaluations, each database engine, demo data, audit viewer, invitations, billing, personal AI keys) can be switched off. Platform defaults are in [backend/config/features.json](backend/config/features.json) (override the path with `NEXUS_FEATURES_FILE`). Platform admins and workspace owners/admins change them in the **Admin console** (`/app/admin-console`). A feature is active only when both the platform and the workspace allow it. To make yourself a platform admin:
+
+```sql
+UPDATE users SET is_platform_admin = true WHERE email = 'you@example.com';
+```
+
+Details and a description of every key: [docs/guide/08-admin-console-and-feature-switches.md](docs/guide/08-admin-console-and-feature-switches.md).
+
 ### Full stack in Docker
 
 ```bash
@@ -53,7 +62,7 @@ docker compose --profile full up -d --build
 # http://localhost:8080  (nginx serves the SPA and proxies /v1 to the API)
 ```
 
-The API container applies migrations and seeds the demo database on first start. The worker runs as a separate container.
+The API container applies migrations and seeds the demo database on first start. The worker runs as a separate container. The API image includes `config/features.json` (all features on). To use your own file, mount it and set `NEXUS_FEATURES_FILE`.
 
 ## Demo data
 
@@ -70,17 +79,18 @@ The demo connection uses a dedicated `nexus_readonly` role with SELECT-only gran
 ## Testing
 
 ```bash
-cd backend && ../.venv/Scripts/python -m pytest tests -q    # 61 tests, needs the db container
+cd backend && ../.venv/Scripts/python -m pytest tests -q    # 120 passed, 3 skipped; needs the db container
 cd frontend && npm run typecheck && npm run build
 ```
 
-Tests run against the `nexus_test` database with a deterministic fake model. No provider key is needed and no network calls are made. They cover auth, tenancy isolation, SQL safety, ingestion, chat orchestration, approvals, automations, dashboards, reports, billing and audit immutability.
+Tests run against the `nexus_test` database with a deterministic fake model. No provider key is needed and no network calls are made. They cover auth, tenancy isolation, SQL safety, multi-database connectors, personal AI keys, ingestion, chat orchestration, approvals, automations, dashboards, reports, billing, audit immutability and feature switches. The 3 skipped tests are live MySQL, SQL Server and MongoDB checks that need `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO`.
 
 Model-quality evaluations, such as NL→SQL accuracy against gold queries, retrieval recall, cited answers and agent routing, run from **Monitoring → Evaluations** once a model is configured. See [backend/app/evals](backend/app/evals).
 
 ## Deployment notes
 
 - Set `NEXUS_ENV=production`, a strong `NEXUS_SECRET_KEY`, and `NEXUS_COOKIE_SECURE=true`. Serve over HTTPS. The API refuses to start in production without these.
+- Run migrations (`alembic upgrade head`, four so far) on every upgrade.
 - Run the API with `NEXUS_RUN_WORKER_IN_PROCESS=false` and one or more `python -m app.worker` processes. The queue uses `SKIP LOCKED`, so workers scale horizontally.
 - Back up PostgreSQL, including the audit log, and the document storage volume (`NEXUS_STORAGE_DIR`).
 - Supported sources: PostgreSQL, MySQL/MariaDB, Microsoft SQL Server and MongoDB. When connecting, the client picks which schemas (or, for MySQL and MongoDB, databases) are included. Only those are discovered, shown to the model, and queryable. The choice can be changed later under Source → Access.
@@ -89,7 +99,7 @@ Model-quality evaluations, such as NL→SQL accuracy against gold queries, retri
 
 ## Documentation
 
-- [docs/guide/](docs/guide/README.md): full guide: what NexusAI does, setup, configuration, user guide, security and limits
+- [docs/guide/](docs/guide/README.md): full guide: what NexusAI does, setup, configuration (every setting), user guide, security and limits, API reference, admin console and feature switches
 - [docs/architecture.md](docs/architecture.md): architecture, components, data model, request flows, security model
 - [docs/roadmap.md](docs/roadmap.md): phased plan, acceptance status, known limitations and deferred work
 - [docs/decisions/](docs/decisions/): architecture decision records
@@ -97,7 +107,8 @@ Model-quality evaluations, such as NL→SQL accuracy against gold queries, retri
 ## Repository layout
 
 ```
-backend/   FastAPI app (app/), Alembic migrations, tests
+backend/   FastAPI app (app/), Alembic migrations, config/features.json, tests
+  app/features.py   feature-switch registry and rules (config/features.json holds platform defaults)
   app/api/          routers, auth & tenancy dependencies, error contract
   app/ai/           model gateway, orchestrator, SQL agent, retrieval, analytics, research, charts, prompts
   app/connectors/   PostgreSQL, MySQL/MariaDB, SQL Server and MongoDB connectors; SQL and Mongo safety policies
@@ -105,7 +116,7 @@ backend/   FastAPI app (app/), Alembic migrations, tests
   app/services/     jobs, documents, chat, reports, dashboards, automations, approvals, audit, plans, mail
   app/evals/        versioned evaluation datasets and runner
   app/demo/         synthetic demo database seed and documents
-frontend/  React 19 + Vite + Tailwind single-page app (src/pages, src/components, src/lib)
+frontend/  React 19 + Vite + Tailwind single-page app: landing page, setup wizard, app, admin console (src/pages, src/components, src/lib)
 infra/     database init script
 docs/      requirements (docx), architecture, roadmap, ADRs
 ```

@@ -16,6 +16,7 @@ log = logging.getLogger("nexus.mailer")
 
 
 def queue_email(db: Session, to: str, subject: str, body: str, org_id: uuid.UUID | None = None) -> EmailOutbox:
+    subject = " ".join(subject.split())[:300]  # no line breaks: they would break (or inject into) mail headers
     m = EmailOutbox(to_email=to, subject=subject, body=body, org_id=org_id)
     db.add(m)
     db.flush()

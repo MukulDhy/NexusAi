@@ -19,12 +19,13 @@ export default function Dashboards() {
     onSuccess: (d) => { qc.invalidateQueries({ queryKey: ["dashboards"] }); nav(`/app/dashboards/${d.id}`); },
     onError: (e) => toast(errMsg(e), "error"),
   });
+  const openNew = () => { setForm({ name: "", description: "", visibility: "private" }); setOpen(true); };
   return (
     <div className="mx-auto max-w-6xl px-8 py-8">
-      <PageHeader title="Dashboards" description="Live widgets backed by validated, read-only queries." actions={can("dashboards.create") && <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> New dashboard</Button>} />
+      <PageHeader title="Dashboards" description="Live widgets backed by validated, read-only queries." actions={can("dashboards.create") && <Button onClick={openNew}><Plus className="h-4 w-4" /> New dashboard</Button>} />
       {list.isLoading && <Spinner />}
       <ErrorBox error={list.error} />
-      {list.data?.length === 0 && <EmptyState icon={<LayoutDashboard className="h-8 w-8" />} title="No dashboards yet" action={can("dashboards.create") && <Button onClick={() => setOpen(true)}>Create a dashboard</Button>}>Create one here, generate one from a description, or save any chart from a chat answer.</EmptyState>}
+      {list.data?.length === 0 && <EmptyState icon={<LayoutDashboard className="h-8 w-8" />} title="No dashboards yet" action={can("dashboards.create") && <Button onClick={openNew}>Create a dashboard</Button>}>Create one here, generate one from a description, or save any chart from a chat answer.</EmptyState>}
       <div className="grid gap-4 md:grid-cols-3">
         {(list.data || []).map((d) => (
           <Link key={d.id} to={`/app/dashboards/${d.id}`} className="rounded-xl border border-slate-200 bg-white p-5 hover:border-brand-500">

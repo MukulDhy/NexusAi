@@ -7,7 +7,8 @@ Customers keep data in PostgreSQL, MySQL/MariaDB, SQL Server and MongoDB. The an
 
 ## Decision
 - Each engine is a connector with one interface: `test`, `list_schemas`, `introspect`, `execute`, plus `dialect` and `query_language` (`sql` or `mongo`). `connectors/policy.validate_for` routes each query to the right validator.
-- SQL engines share one sqlglot policy, parameterized by dialect. On SQL Server the row cap is a `TOP` on the outer SELECT, because SQL Server does not allow ORDER BY in a derived table.
+- SQL engines share one sqlglot policy, parameterized by dialect. On SQL Server and MySQL the row cap is applied to the outer SELECT (`TOP` or `LIMIT`) instead of wrapping the query, because SQL Server does not allow ORDER BY in a derived table and MySQL rejects derived tables with duplicate column names.
+- The policy resolves CTE names with scope analysis (a CTE body that reads a restricted table is still checked) and rejects whole-row references (`to_jsonb(t)`, `t::text`).
 - Read-only enforcement per engine:
   - PostgreSQL: READ ONLY transaction.
   - MySQL: `SET SESSION TRANSACTION READ ONLY` plus `START TRANSACTION READ ONLY`, with `MAX_EXECUTION_TIME`.

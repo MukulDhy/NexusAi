@@ -83,6 +83,8 @@ class PostgresConnector:
             if "timeout" in msg or "could not connect" in msg or "connection refused" in msg:
                 raise ConnectorError("Could not reach the database server (host/port/firewall).") from None
             raise ConnectorError("Could not connect to the database.") from None
+        except (psycopg.Error, ValueError, UnicodeError):
+            raise ConnectorError("Could not connect to the database.") from None
 
     def test(self) -> dict:
         start = time.perf_counter()

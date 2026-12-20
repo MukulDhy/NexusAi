@@ -1,19 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { AIKeys } from "../components/AIKeys";
 import { Badge, Button, Card, Input, PageHeader, Select, Tabs, Toggle, errMsg, useToast } from "../components/ui";
 import { api, fmtDate } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 export default function Settings() {
-  const { can } = useAuth();
+  const { can, feature } = useAuth();
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") || "profile";
+  const requested = params.get("tab") || "profile";
   const setTab = (t: string) => setParams({ tab: t }, { replace: true });
-  const tabs = [{ id: "profile", label: "Profile" }, { id: "ai-keys", label: "AI keys" }, { id: "security", label: "Security" }, { id: "workspace", label: "Workspace" }];
+  const tabs = [{ id: "profile", label: "Profile" }, ...(feature("personal_ai_keys") ? [{ id: "ai-keys", label: "AI keys" }] : []), { id: "security", label: "Security" }, { id: "workspace", label: "Workspace" }];
   if (can("ai.configure")) tabs.push({ id: "ai", label: "AI & research" });
   tabs.push({ id: "mailbox", label: "Dev mailbox" });
+  const tab = tabs.some((t) => t.id === requested) ? requested : "profile";
   return (
     <div className="mx-auto max-w-3xl px-8 py-8">
       <PageHeader title="Settings" />
@@ -52,14 +53,14 @@ function Security() {
   const sessions = useQuery<any[]>({ queryKey: ["sessions"], queryFn: () => api.get("/v1/auth/sessions") });
   const change = useMutation({ mutationFn: () => api.post("/v1/auth/password/change", pw), onSuccess: () => { toast("Password changed. Other sessions were signed out."); setPw({ current_password: "", new_password: "" }); sessions.refetch(); }, onError: (e) => toast(errMsg(e), "error") });
   const revoke = useMutation({ mutationFn: (id: string) => api.del(`/v1/auth/sessions/${id}`), onSuccess: () => sessions.refetch(), onError: (e) => toast(errMsg(e), "error") });
-  const all = useMutation({ mutationFn: () => api.post("/v1/auth/logout-all"), onSuccess: () => { qc.clear(); qc.setQueryData(["me"], null); nav("/login"); } });
+  const all = useMutation({ mutationFn: () => api.post("/v1/auth/logout-all"), onSuccess: () => { qc.clear(); qc.setQueryData(["me"], null); nav("/login", { replace: true }); }, onError: (e) => toast(errMsg(e), "error") });
   return (
     <div className="space-y-4">
       <Card title="Change password">
         <div className="space-y-3">
           <Input label="Current password" type="password" autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} />
           <Input label="New password" type="password" autoComplete="new-password" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} hint="At least 10 characters." />
-          <div className="flex justify-end"><Button onClick={() => change.mutate()} loading={change.isPending} disabled={!pw.current_password || !pw.new_password}>Change password</Button></div>
+          <div className="flex justify-end"><Button onClick={() => change.mutate()} loading={change.isPending} disabled={!pw.current_password || pw.new_password.length < 10}>Change password</Button></div>
         </div>
       </Card>
       <Card title="Active sessions" actions={<Button size="sm" variant="secondary" onClick={() => confirm("Sign out everywhere, including this browser?") && all.mutate()}>Sign out everywhere</Button>}>
@@ -125,7 +126,7 @@ function AISettings() {
   return (
     <div className="space-y-4">
       <Card title="Deployment models">
-        <p className="mb-3 text-xs text-slate-500">Members who add their own key under <a className="text-brand-600 underline" href="/app/settings?tab=ai-keys">AI keys</a> always use it. These settings only apply to members without a personal key, when the server operator has configured a shared model.</p>
+        <p className="mb-3 text-xs text-slate-500">Members who add their own key under <Link className="text-brand-600 underline" to="/app/settings?tab=ai-keys">AI keys</Link> always use it. These settings only apply to members without a personal key, when the server operator has configured a shared model.</p>
         {models.length === 0 ? <p className="text-sm text-slate-600">No shared model is configured on this server, so each member uses their own key.</p> : (
           <div className="space-y-3">
             <Select label="Fast model (planning, grading, titles)" value={f.model_fast} onChange={(e) => setF({ ...f, model_fast: e.target.value })}><option value="">Deployment default ({org?.model_defaults.fast})</option>{models.map((m) => <option key={m}>{m}</option>)}</Select>
