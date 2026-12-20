@@ -38,13 +38,37 @@
 | Approve external actions | Approvals |
 | Check cost and usage | Billing, Monitoring |
 | Investigate a run | Monitoring → Runs & traces |
-| Prove nothing was tampered with | Audit → Verify |
+| Find what an error caused | Monitoring → Request lookup (paste the Reference) |
+| Check the system and data connections | Monitoring → Health |
+| Prove nothing was tampered with | Audit → Verify now |
+| Review who did what | Audit (filters, export) |
 | Set the workspace AI budget and web research | Settings → AI & research |
 | Add or change your AI key | Settings → AI keys |
 | Switch features on or off for the workspace | Admin console |
 | Switch features for every workspace (platform admins) | Admin console → Platform features |
 | See all background jobs (admins) | Jobs |
 | Test AI quality | Monitoring → Evaluations |
+
+## Monitor and troubleshoot
+Owners and admins open **Monitoring**. The time range and **Auto-refresh** switch are at the top right. The full explanation of every number is in [chapter 10](10-monitoring-and-troubleshooting.md). The short version:
+
+- **Overview:** failure rate, latency, cost, errors by code, blocked queries, quota use, queue and connection health. Amber and red tiles mean look here first.
+- **Find the run behind an error.** A red error box ends with **Reference: …**. Copy it, open **Monitoring → Request lookup**, paste it and press **Look up**. You get the runs, jobs and audit events of that request. Click the run to open its trace. You can also search by a run or job id.
+- **Read a trace.** **Runs & traces**, filter by status *failed* (or sort by *Slowest*), click a run. The timeline lists each tool call and model call in order with its duration, error code, retries and the SQL. The first red step is normally the cause.
+- **Copy a debug bundle.** In the trace press **Copy debug bundle** and paste it into a ticket or message. It holds timings, error codes and SQL text, but no answers, result rows, emails or secrets.
+- **Read the Health tab.** Each system check shows pass, warn or fail. For anything not passing, the **How to fix** line says what to change. Under *Data connection health* press **Check now** on a source to test it, or **History** to see earlier checks. Checks run only when someone presses the button or refreshes a schema.
+- **Jobs.** Open a job to see every attempt with its worker, outcome and error. A red **stale lock** badge means it has been running over 15 minutes. After fixing the cause, press **Retry**.
+- **Platform admins** also see **Logs** (recent server log lines, filter by request id) and **Platform** (process health and all workspaces).
+
+### Audit log
+Open **Audit** in the sidebar (needs the audit log feature).
+
+1. Use the filter row: free text, action, actor, resource, outcome, dates, request id, or tick **Sensitive only**. The preset chips cover common questions such as sign-ins, access changes or deletions.
+2. **Save** (bookmark button) keeps the current filter in this browser. The address holds the filter too, so you can send a link.
+3. Click an event to see who, when, the address, the request id and **What changed** (before and after values). From there you can open the related run or job, or see the other events of the same request.
+4. **Activity summary** shows events per day, top actors and actions and the latest sensitive actions.
+5. **Verify now** checks that no event was changed or removed. The badge shows when it last ran and the result.
+6. **CSV** or **JSON** exports the events that match the current filter (needs the exports feature). Exporting is itself recorded.
 
 ## Choose which features are active
 Owners and admins open **Admin console** in the sidebar. Each feature has a toggle. A switched-off feature disappears for everyone in the workspace, and its data is kept. Platform admins also get a **Platform features** tab that applies to every workspace. See [chapter 8](08-admin-console-and-feature-switches.md).
@@ -58,3 +82,6 @@ Owners and admins open **Admin console** in the sidebar. Each feature has a togg
 | Owner | Everything, plus workspace and billing management, and deciding their own approval requests |
 
 Admins can assign only roles below admin. Each workspace must keep at least one owner.
+
+## Theme (dark mode)
+NexusAI opens in dark mode by default. Use the Light / Dark / System switch in the top bar (app), the header (landing page) or the top right of the sign-in page. Your choice is saved in the browser. **System** follows your operating system and changes live. Charts switch palettes with the theme.

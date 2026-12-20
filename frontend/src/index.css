@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
+  /* "surface" = card/input/modal background (white in light, raised dark slate in dark).
+     "ink" = surfaces that stay dark in both themes (code/SQL blocks, toasts, landing trust band). */
+  --color-surface: #ffffff;
+  --color-ink-900: #0f172a;
+  --color-ink-100: #f1f5f9;
   --font-sans: "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
   --color-brand-50: #eef5fd;
   --color-brand-100: #d8e8fb;
@@ -8,6 +15,62 @@
   --color-brand-600: #1c68c0;
   --color-brand-700: #17549b;
 }
+
+/* ---- Dark theme: the slate scale is inverted and accent tints are re-mapped; bg-surface becomes a raised dark slate.
+   Contrast (approx., on page #0a0f1d / card #101a2e): slate-800 body 14:1, slate-600 8.5:1, slate-500 6.5:1, slate-400 4.8:1. ---- */
+.dark {
+  color-scheme: dark;
+  --color-surface: #101a2e;
+  --color-ink-900: #050914;
+  --color-slate-50: #0a0f1d;
+  --color-slate-100: #172238;
+  --color-slate-200: #263450;
+  --color-slate-300: #38496a;
+  --color-slate-400: #8392aa;
+  --color-slate-500: #9aa8bd;
+  --color-slate-600: #b3bfd0;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #f1f5f9;
+  --color-slate-950: #f8fafc;
+  /* accents: tints become dark translucent-looking fills, dark text shades become light */
+  --color-brand-50: #12253f;
+  --color-brand-100: #1b3a66;
+  --color-brand-700: #8dbcf3;
+  --color-brand-800: #a9cdf6;
+  --color-brand-900: #c6dcf8;
+  --color-red-50: #3a1519;
+  --color-red-200: #7f2a30;
+  --color-red-800: #fca5a5;
+  --color-amber-50: #33270f;
+  --color-amber-100: #4a3712;
+  --color-amber-200: #6b5217;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
+  --color-emerald-50: #0f2e23;
+  --color-emerald-200: #1f5a45;
+  --color-emerald-800: #6ee7b7;
+  --color-emerald-900: #a7f3d0;
+  --color-violet-50: #251a45;
+  --color-violet-200: #4c3a8a;
+  --color-violet-700: #c4b5fd;
+  --color-green-700: #86efac;
+}
+/* text uses of shades that are also used as solid button backgrounds (so not remapped via variables) */
+.dark .text-brand-600, .dark .hover\:text-brand-600:hover { color: #7fb4f2; }
+.dark .text-red-600, .dark .hover\:text-red-600:hover, .dark .text-red-700 { color: #f87171; }
+.dark .text-emerald-600, .dark .text-emerald-700 { color: #34d399; }
+.dark .text-amber-600, .dark .text-amber-700 { color: #fbbf24; }
+.dark .text-brand-500 { color: #5aa2f5; }
+.dark .hover\:text-brand-700:hover, .dark .hover\:text-brand-800:hover { color: #a9cdf6; }
+.dark ::selection { background: rgb(37 125 224 / .45); color: #fff; }
+.dark { scrollbar-color: #38496a transparent; }
+.dark ::-webkit-scrollbar-thumb { background: #38496a; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+.dark ::-webkit-scrollbar-track { background: transparent; }
+.dark input::placeholder, .dark textarea::placeholder { color: #7a8aa3; }
+.dark .card-hover:hover { box-shadow: 0 10px 24px -12px rgb(0 0 0 / .6); }
+.dark .bg-grid { background-image: linear-gradient(to right, rgb(148 163 184 / .07) 1px, transparent 1px), linear-gradient(to bottom, rgb(148 163 184 / .07) 1px, transparent 1px); }
+.dark .skeleton { background: linear-gradient(90deg, #172238 25%, #22304c 37%, #172238 63%); background-size: 800px 100%; }
 
 html, body, #root { height: 100%; }
 body { @apply bg-slate-50 text-slate-800 antialiased; }
@@ -25,6 +88,7 @@ body { @apply bg-slate-50 text-slate-800 antialiased; }
 .prose-answer td { @apply border border-slate-200 px-2 py-1; }
 .prose-answer code { @apply rounded bg-slate-100 px-1 py-0.5 text-[13px]; }
 .prose-answer a { @apply text-brand-600 underline; }
+.dark .prose-answer a { color: #7fb4f2; }
 .prose-answer strong { @apply font-semibold; }
 .cite { @apply mx-0.5 inline-flex cursor-pointer items-center rounded bg-brand-50 px-1 text-[11px] font-semibold text-brand-700 align-super hover:bg-brand-100; }
 
@@ -54,3 +118,5 @@ body { @apply bg-slate-50 text-slate-800 antialiased; }
   .animate-fade-up, .animate-float, .bar-grow, .skeleton, .caret::after { animation: none !important; }
   .card-hover:hover { transform: none; }
 }
+
+.dark *, .dark ::before, .dark ::after { --tw-ring-offset-color: #0a0f1d; }

@@ -17,6 +17,9 @@ from app.models import (
 from app.observability import metrics
 from app.security.rbac import Perm
 from app.services import jobs
+from app.services.metrics import (
+    approval_stats, connector_health, document_stats, errors_breakdown, job_health, parse_range, policy_rejections, quota_view,
+)
 
 router = APIRouter(prefix="/v1", tags=["admin"])
 
@@ -33,9 +36,10 @@ def _pct(values: list[int], p: float):
 
 
 @router.get("/admin/overview")
-def overview(db: DB, t: TenantContext = require(Perm.AUDIT_VIEW), days: int = 7):
-    since = utcnow() - timedelta(days=min(max(days, 1), 90))
-    runs = db.execute(select(Run.status, Run.latency_ms, Run.ttft_ms, Run.cost_usd, Run.intent)
+def overview(db: DB, t: TenantContext = require(Perm.AUDIT_VIEW), days: int = 7, range: str | None = None):
+    rng, delta = parse_range(range, days)
+    since = utcnow() - delta
+    runs = db.execute(select(Run.status, Run.latency_ms, Run.ttft_ms, Run.cost_usd, Run.intent, Run.tokens_in, Run.tokens_out)
                       .where(Run.org_id == t.org_id, Run.started_at >= since, Run.kind == "chat")).all()
     lat = [r[1] for r in runs if r[1] is not None]
     tool = db.execute(select(ToolCall.tool, func.count(), func.sum(case((ToolCall.status.in_(["error", "failed"]), 1), else_=0)),
@@ -48,7 +52,11 @@ def overview(db: DB, t: TenantContext = require(Perm.AUDIT_VIEW), days: int = 7)
     daily = db.execute(select(func.date_trunc("day", Run.started_at).label("d"), func.count(), func.avg(Run.latency_ms),
                               func.sum(Run.cost_usd))
                        .where(Run.org_id == t.org_id, Run.started_at >= since).group_by("d").order_by("d")).all()
+    quota = quota_view(db, t.org)
+    jh = job_health(db, t.org_id, since)
+    conns = connector_health(db, t.org_id)
     return {
+        "range": rng,
         "counts": {
             "members": db.scalar(select(func.count()).select_from(Membership).where(Membership.org_id == t.org_id)),
             "connections": db.scalar(select(func.count()).select_from(Connection).where(Connection.org_id == t.org_id)),
@@ -63,6 +71,8 @@ def overview(db: DB, t: TenantContext = require(Perm.AUDIT_VIEW), days: int = 7)
             "p95_ttft_ms": _pct([r[2] for r in runs if r[2]], 0.95),
             "cost_usd": round(sum(r[3] or 0 for r in runs), 4),
             "avg_cost_usd": round(sum(r[3] or 0 for r in runs) / len(runs), 5) if runs else 0,
+            "tokens_in": sum(r[5] or 0 for r in runs), "tokens_out": sum(r[6] or 0 for r in runs),
+            "failure_rate": round(sum(1 for r in runs if r[0] == "failed") / len(runs), 4) if runs else 0,
             "by_intent": {i: sum(1 for r in runs if r[4] == i) for i in {r[4] for r in runs}},
         },
         "tools": [{"tool": tl, "calls": n, "failures": int(f or 0), "avg_ms": int(a or 0)} for tl, n, f, a in tool],
@@ -71,35 +81,13 @@ def overview(db: DB, t: TenantContext = require(Perm.AUDIT_VIEW), days: int = 7)
         "daily": [{"date": d.date().isoformat(), "runs": n, "avg_latency_ms": int(a or 0), "cost_usd": round(float(c or 0), 4)}
                   for d, n, a, c in daily],
         "process": metrics.snapshot(),
-    }
-
-
-@router.get("/admin/runs")
-def runs(db: DB, t: TenantContext = require(Perm.AUDIT_VIEW), status: str | None = None):
-    q = select(Run, User.email).join(User, User.id == Run.user_id, isouter=True).where(Run.org_id == t.org_id)
-    if status:
-        q = q.where(Run.status == status)
-    rows = db.execute(q.order_by(Run.started_at.desc()).limit(200)).all()
-    return [{"id": str(r.id), "kind": r.kind, "status": r.status, "intent": r.intent, "user": email,
-             "latency_ms": r.latency_ms, "ttft_ms": r.ttft_ms, "cost_usd": round(r.cost_usd, 5),
-             "tokens_in": r.tokens_in, "tokens_out": r.tokens_out, "error": r.error, "started_at": r.started_at.isoformat()}
-            for r, email in rows]
-
-
-@router.get("/admin/runs/{run_id}")
-def trace(run_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.AUDIT_VIEW)):
-    r = get_owned(db, Run, run_id, t)
-    tools = db.scalars(select(ToolCall).where(ToolCall.run_id == r.id).order_by(ToolCall.started_at)).all()
-    calls = db.scalars(select(ModelCall).where(ModelCall.run_id == r.id).order_by(ModelCall.created_at)).all()
-    return {
-        "run": {"id": str(r.id), "kind": r.kind, "status": r.status, "intent": r.intent, "error": r.error,
-                "latency_ms": r.latency_ms, "ttft_ms": r.ttft_ms, "cost_usd": r.cost_usd,
-                "started_at": r.started_at.isoformat(), "finished_at": r.finished_at.isoformat() if r.finished_at else None},
-        "tool_calls": [{"tool": c.tool, "label": c.label, "status": c.status, "duration_ms": c.duration_ms, "input": c.input,
-                        "output": c.output, "error": c.error, "started_at": c.started_at.isoformat()} for c in tools],
-        "model_calls": [{"task": c.task, "provider": c.provider, "model": c.model, "prompt_version": c.prompt_version,
-                         "tokens_in": c.tokens_in, "tokens_out": c.tokens_out, "cost_usd": c.cost_usd,
-                         "latency_ms": c.latency_ms, "ok": c.ok, "error": c.error} for c in calls],
+        "top_errors": errors_breakdown(db, t.org_id, since)[:5],
+        "queue": {k: jh[k] for k in ("queued", "running", "failed", "retried", "stale_locks", "oldest_queued_age_s")},
+        "quota": [q for q in quota if q["pct"] is not None and q["pct"] >= 50],
+        "approvals": approval_stats(db, t.org_id, since),
+        "policy": {k: v for k, v in policy_rejections(db, t.org_id, since).items() if k != "by_reason"},
+        "connectors": {"total": len(conns), "failing": sum(1 for c in conns if c["failing"])},
+        "documents": document_stats(db, t.org_id, since),
     }
 
 

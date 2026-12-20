@@ -85,7 +85,7 @@ export default function Documents() {
       <ErrorBox error={list.error} />
       {list.data?.documents.length === 0 && <EmptyState icon={<BookOpen className="h-8 w-8" />} title={q ? "No matching documents" : "No documents yet"} action={manage && !q && <Button onClick={() => fileRef.current?.click()}>Upload a document</Button>}>Uploaded files are parsed, chunked and indexed for cited answers.</EmptyState>}
       {(list.data?.documents.length || 0) > 0 && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-2.5">Document</th><th>Status</th><th>Size</th><th>Chunks</th><th>Access</th><th>Added</th><th /></tr></thead>
             <tbody>

@@ -8,6 +8,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 import { api, fmtDate } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { ThemeToggle } from "../lib/theme";
 import { Badge, Spinner, useToast } from "./ui";
 
 type Item = { to: string; label: string; icon: any; perm?: string; feature?: string; end?: boolean };
@@ -63,7 +64,7 @@ function WorkspaceSwitcher() {
   });
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-left hover:bg-slate-50" aria-haspopup="listbox" aria-expanded={open}>
+      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-surface px-2.5 py-2 text-left hover:bg-slate-50" aria-haspopup="listbox" aria-expanded={open}>
         <div className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-gradient text-xs font-bold text-white">{org?.name?.[0]?.toUpperCase() || "N"}</div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-slate-900">{org?.name || "Workspace"}</div>
@@ -72,7 +73,7 @@ function WorkspaceSwitcher() {
         <ChevronsUpDown className="h-4 w-4 text-slate-400" />
       </button>
       {open && (
-        <div className="absolute z-30 mt-1 w-full rounded-lg border border-slate-200 bg-white py-1 shadow-lg" role="listbox">
+        <div className="absolute z-30 mt-1 w-full rounded-lg border border-slate-200 bg-surface py-1 shadow-lg" role="listbox">
           {me?.organizations.map((o) => (
             <button key={o.id} role="option" aria-selected={o.id === me.active_org_id} onClick={() => sw.mutate(o.id)}
               className={clsx("block w-full px-3 py-2 text-left text-sm hover:bg-slate-50", o.id === me.active_org_id && "font-medium text-brand-700")}>
@@ -116,7 +117,7 @@ function Notifications() {
         {unread > 0 && <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">{unread}</span>}
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-1 w-80 rounded-xl border border-slate-200 bg-white shadow-lg">
+        <div className="absolute right-0 z-30 mt-1 w-80 rounded-xl border border-slate-200 bg-surface shadow-lg">
           <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
             <span className="text-sm font-medium">Notifications</span>
             {unread > 0 && <button className="text-xs text-brand-600" onClick={() => readAll.mutate()}>Mark all read</button>}
@@ -165,7 +166,7 @@ export default function Layout() {
                 {g.title && <div className="px-2 pb-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">{g.title}</div>}
                 {items.map((it) => (
                   <NavLink key={it.to} to={it.to} end={it.end}
-                    className={({ isActive }) => clsx("relative flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-colors", isActive ? "bg-white font-medium text-brand-700 shadow-sm ring-1 ring-slate-200 before:absolute before:top-1.5 before:bottom-1.5 before:-left-3 before:w-1 before:rounded-r before:bg-brand-500" : "text-slate-600 hover:bg-white hover:text-slate-900")}>
+                    className={({ isActive }) => clsx("relative flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-colors", isActive ? "bg-surface font-medium text-brand-700 shadow-sm ring-1 ring-slate-200 before:absolute before:top-1.5 before:bottom-1.5 before:-left-3 before:w-1 before:rounded-r before:bg-brand-500" : "text-slate-600 hover:bg-surface hover:text-slate-900")}>
                     <it.icon className="h-4 w-4" />
                     <span className="flex-1">{it.label}</span>
                     {it.to === "/app/approvals" && (pending.data?.length || 0) > 0 && <Badge color="amber">{pending.data!.length}</Badge>}
@@ -177,14 +178,15 @@ export default function Layout() {
         </nav>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-end gap-2 border-b border-slate-200 bg-white/90 px-5 backdrop-blur">
+        <header className="flex h-14 shrink-0 items-center justify-end gap-2 border-b border-slate-200 bg-surface/90 px-5 backdrop-blur">
           {can("chat.use") && feature("chat") && (
-            <Link to="/app/chat" className="mr-auto inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-500 transition hover:border-brand-500 hover:bg-white hover:text-slate-800">
+            <Link to="/app/chat" className="mr-auto inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-500 transition hover:border-brand-500 hover:bg-surface hover:text-slate-800">
               <Sparkles className="h-4 w-4 text-brand-500" /> Ask anything about your data or policies…
             </Link>
           )}
           {!org?.ai_enabled && feature("personal_ai_keys") && <Link to="/app/settings?tab=ai-keys" title="Add your own API key to turn on AI answers"><Badge color="amber">Add your AI key</Badge></Link>}
           {me?.user.is_platform_admin && <Badge color="violet"><ShieldCheck className="h-3 w-3" /> Platform admin</Badge>}
+          <ThemeToggle />
           <Notifications />
           <div className="mx-1 h-6 w-px bg-slate-200" />
           <Link to="/app/settings" className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900">

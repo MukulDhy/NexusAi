@@ -124,7 +124,7 @@ export function ConnectionForm({ initial, existingId, onDone, onCancel, cancelLa
         <div className="grid gap-3 sm:grid-cols-2">
           {kinds.map((k) => (
             <button key={k.kind} type="button" onClick={() => pickKind(k.kind)}
-              className="card-hover flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none">
+              className="card-hover flex items-start gap-3 rounded-xl border border-slate-200 bg-surface p-4 text-left focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none">
               <KindTile kind={k.kind} />
               <span>
                 <span className="block font-medium text-slate-900">{k.label}</span>
@@ -245,7 +245,7 @@ export function IncludedSchemas({ connId, label, manage, onSaved }: { connId: st
   });
   const dirty = q.data && sel && JSON.stringify([...sel].sort()) !== JSON.stringify([...(q.data.selected || [])].sort());
   return (
-    <div className="rounded-xl border border-slate-200 bg-white">
+    <div className="rounded-xl border border-slate-200 bg-surface">
       <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
         <div><div className="font-medium text-slate-900">Included {label.toLowerCase()}</div><div className="text-xs text-slate-500">Only these are discovered and available to questions, dashboards and reports.</div></div>
         {manage && <Button size="sm" onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty || !sel?.length}>Save</Button>}

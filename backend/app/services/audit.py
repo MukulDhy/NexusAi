@@ -62,11 +62,24 @@ def audit(
     return e
 
 
+# Actions worth a second look in the activity summary: access, keys, exports, deletions, feature/plan changes.
+SENSITIVE_ACTIONS = (
+    "member.role_changed", "member.removed", "member.invited", "member.invitation_revoked",
+    "ai_key.created", "ai_key.replaced", "ai_key.updated", "ai_key.deleted",
+    "feature.updated", "org.settings_changed", "org.deleted", "billing.plan_changed",
+    "connection.created", "connection.updated", "connection.deleted",
+    "document.deleted", "document.permissions_changed", "dashboard.deleted", "report.deleted", "automation.deleted",
+    "dashboard.exported", "report.exported", "audit.exported", "query.rejected",
+    "auth.password_changed", "auth.password_reset", "auth.logout_all",
+)
+
+
 def verify_chain(db: Session, org_id: uuid.UUID) -> dict:
-    rows = db.scalars(select(AuditEvent).where(AuditEvent.org_id == org_id).order_by(AuditEvent.id)).all()
-    prev = ""
-    for r in rows:
+    prev, checked = "", 0
+    for r in db.scalars(select(AuditEvent).where(AuditEvent.org_id == org_id).order_by(AuditEvent.id)
+                        .execution_options(yield_per=1000)):
+        checked += 1
         if r.prev_hash != prev or _digest(prev, r) != r.hash:
-            return {"valid": False, "broken_at": r.id, "checked": len(rows)}
+            return {"valid": False, "broken_at": r.id, "checked": checked}
         prev = r.hash
-    return {"valid": True, "checked": len(rows)}
+    return {"valid": True, "checked": checked}

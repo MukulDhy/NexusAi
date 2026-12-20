@@ -29,7 +29,7 @@ export default function Approvals() {
       {q.data?.length === 0 && <EmptyState icon={<ClipboardCheck className="h-8 w-8" />} title={tab === "pending" ? "Nothing waiting for approval" : "No approval requests yet"} />}
       <div className="space-y-3">
         {(q.data || []).map((a) => (
-          <div key={a.id} className="rounded-xl border border-slate-200 bg-white p-5">
+          <div key={a.id} className="rounded-xl border border-slate-200 bg-surface p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 font-medium text-slate-900">{a.title} <StatusBadge status={a.status} /></div>

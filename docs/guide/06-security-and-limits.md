@@ -45,9 +45,11 @@ No payment processor is connected, so plan changes are recorded as not charged.
 - The default `hash` embedder has weaker semantic recall than a neural one. Embeddings ignore personal keys.
 - Forecasts are linear only, with no seasonality.
 - Dashboard widgets use buttons, not drag and drop.
-- No dark mode.
 - No payment processor. Plan changes are recorded as not charged.
-- No Prometheus or OpenTelemetry exporter yet.
+- Prometheus metrics are optional and basic (see [chapter 10](10-monitoring-and-troubleshooting.md#prometheus-metrics)). There is no OpenTelemetry exporter.
+- The Logs tab shows only the API process's recent lines (in memory). A separately run worker's lines are not in it.
+- Failed sign-ins with an email that has no account are not audited. Connection health is checked only on demand or when a schema is refreshed, not on a schedule.
+- Runs and jobs created before request ids were stored cannot be found by request id.
 - Cron schedules run in UTC.
 - Not yet built: knowledge graph, OCR, sandboxed Python analytics, Slack/Drive/CRM integrations, SSO and SCIM.
 

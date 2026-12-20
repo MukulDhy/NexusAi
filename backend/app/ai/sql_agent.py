@@ -63,6 +63,8 @@ class SQLOutcome:
     duration_ms: int = 0
     chart: dict | None = None
     tables: list[str] = field(default_factory=list)
+    error_code: str = ""  # no_schema | unanswerable | policy_violation | query_error | connector_error
+    policy_rejections: list[str] = field(default_factory=list)  # policy messages only, never query results
 
     def to_payload(self, max_rows: int = 200) -> dict:
         return {
@@ -148,7 +150,7 @@ def run_sql_task(
     out = SQLOutcome(id=task_id, question=question, connection_id=str(conn.id), connection_name=conn.name)
     snap = latest_snapshot(db, conn.id)
     if not snap:
-        out.status, out.error = "error", "This data source has no schema yet. Refresh its metadata first."
+        out.status, out.error, out.error_code = "error", "This data source has no schema yet. Refresh its metadata first.", "no_schema"
         return out
     schema_map = allowed_schema_map(snap.schema["tables"], conn.allowed)
     notes = db.scalars(select(SemanticNote).where(
@@ -180,6 +182,7 @@ def run_sql_task(
         draft = gw.structured(ctx, "sql", system, msgs, draft_model, prompt_version=prompt_version)
         if not draft.answerable:
             out.status, out.error, out.assumptions = "unanswerable", draft.reason or "The data source cannot answer this.", draft.assumptions
+            out.error_code = "unanswerable"
             return out
         out.sql = json.dumps(draft.query) if mongo else draft.sql.strip().rstrip(";")
         out.assumptions = draft.assumptions
@@ -189,13 +192,16 @@ def run_sql_task(
             res = connector.execute(vq.sql, max_rows=s.sql_max_rows, timeout_ms=s.sql_statement_timeout_ms)
         except SQLPolicyError as e:
             err = f"Policy violation: {e}"
+            out.error_code = "policy_violation"
+            out.policy_rejections.append(str(e)[:200])
         except ConnectorError as e:
             if not e.sql_error:
-                out.status, out.error = "error", str(e)
+                out.status, out.error, out.error_code = "error", str(e), "connector_error"
                 return out
             err = str(e)
+            out.error_code = "query_error"
         else:
-            out.status, out.columns, out.rows = "ok", res.columns, res.rows
+            out.status, out.columns, out.rows, out.error_code = "ok", res.columns, res.rows, ""
             out.row_count, out.truncated, out.duration_ms = res.row_count, res.truncated, res.duration_ms
             out.chart = build_chart(res.columns, res.rows, draft.chart.type if draft.chart else None, question)
             return out

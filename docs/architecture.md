@@ -52,17 +52,17 @@ It is one deployable backend, a modular monolith ([ADR 001](decisions/001.md)). 
 All tenant-owned tables carry `org_id`. Every query is scoped by the server-resolved workspace, never by a client-supplied org id.
 
 - **Identity:** `organizations`, `users`, `memberships(role)`, `invitations` (hashed tokens), `sessions` (hashed tokens, active org), `auth_tokens` (verify/reset, hashed, single use).
-- **Sources:** `connections` (config without secrets, `secret_encrypted` with Fernet/HKDF, `allowed` table/column allow-list, `access_roles`, health), `schema_snapshots` (versioned schema + diff), `semantic_notes` (glossary: metrics, tables, columns).
+- **Sources:** `connections` (config without secrets, `secret_encrypted` with Fernet/HKDF, `allowed` table/column allow-list, `access_roles`, health), `connection_health_checks` (one row per manual check or schema sync: ok, latency, safe message, source; the latest 200 per connection are kept; migration 0005), `schema_snapshots` (versioned schema + diff), `semantic_notes` (glossary: metrics, tables, columns).
 - **Knowledge:** `documents` (lineage + version + `is_current`, `access_roles`, status), `chunks` (text, page/section metadata, `vector` embedding with its model name, generated `tsvector` with a GIN index).
 - **Conversations:** `conversations` (private to their author, pinned `source_ids`), `messages` (content + JSON payload: steps, SQL artifacts, citations, analysis, verification, usage).
-- **Execution & cost:** `runs`, `tool_calls`, `model_calls` (tokens, cost, latency, prompt version), `usage_events` (idempotent), `billing_events`.
-- **Work:** `jobs`, `approvals`, `automations`, `notifications`, `email_outbox`.
+- **Execution & cost:** `runs` (with `request_id`), `tool_calls` (with `error_code` and `retries`), `model_calls` (tokens, cost, latency, prompt version), `usage_events` (idempotent), `billing_events`.
+- **Work:** `jobs` (with `request_id` and a per-attempt `history`), `approvals`, `automations`, `notifications`, `email_outbox`.
 - **AI keys:** `user_ai_keys` (one row per user and provider: Fernet-encrypted key, hint, base URL, fast and smart model, active flag). Added in migration 0002.
 - **Platform:** `platform_settings` (key, JSON value, updated_by): platform-wide feature overrides. Not tenant-owned, so it has no `org_id`. Migration 0004. Workspace overrides live in `organizations.settings["features"]`.
 - **Insights:** `dashboards`, `widgets` (validated SQL, chart spec, layout, last result), `reports` (markdown + artifacts).
 - **Governance:** `audit_events` is append-only. A DB trigger rejects UPDATE, DELETE and TRUNCATE. Each row stores `prev_hash` and `hash` for a per-org SHA-256 chain, which `GET /v1/audit/verify` checks. Also `eval_runs`, which carry an `org_id` since migration 0003, so a workspace sees only its own runs (older runs that couldn't be attributed are visible to nobody).
 
-The schema is managed by Alembic (`backend/alembic/versions`): `0001_initial_schema`, `0002_user_ai_keys`, `0003_eval_run_org`, `0004_platform_settings`.
+The schema is managed by Alembic (`backend/alembic/versions`): `0001_initial_schema`, `0002_user_ai_keys`, `0003_eval_run_org`, `0004_platform_settings`, `0005_observability`. Migration 0005 adds `runs.request_id`, `jobs.request_id` and `jobs.history`, `tool_calls.error_code` and `retries`, the `connection_health_checks` table, and indexes on request ids and on `runs(org_id, started_at)`.
 
 ## 4. Key flows
 
@@ -151,4 +151,24 @@ Each engine is a connector (`app/connectors/`). `config.schemas` holds the schem
 | Runaway cost | Plan quotas checked before work; monthly budget; per-run model-call budget; usage metering by model |
 
 ## 6. Observability
-Every request has an `X-Request-ID`, which also appears in error bodies and audit events. Logs are JSON with secrets redacted. Runs record latency, time to first token, cost and status. Tool and model calls are traced per run (**Monitoring → Runs & traces**). `GET /health` and `GET /ready` (with a DB check) serve load balancers. Process metrics are exposed in the admin overview. Jobs are visible to owners and admins in full and to other members only for jobs they created. A Prometheus/OpenTelemetry exporter is deferred.
+Code: `app/observability.py` (request ids, redaction, log buffer, process metrics), `app/services/metrics.py` (workspace queries), `app/services/health.py` (checks), `app/api/routers/diagnostics.py` and `audit_logs.py` (endpoints). Frontend: `frontend/src/pages/Admin.tsx` and `pages/admin/*`. User-facing description: [guide chapter 10](guide/10-monitoring-and-troubleshooting.md).
+
+**Request id.** The middleware assigns an `X-Request-ID` (or accepts the caller's, cut to 64 characters) and keeps it in a context variable. It appears in the response header, in error bodies (the UI shows it as "Reference"), in every log line, and is stored on `runs`, `jobs` and `audit_events`. `jobs.enqueue` copies the current id onto the job, and the worker restores it before running the handler, so a background job's logs and audit rows carry the id of the request that started it.
+
+**Logs.** JSON lines to standard output with secrets redacted. A `LogBuffer` handler also keeps the latest `NEXUS_LOG_BUFFER_SIZE` INFO+ records of that process in a ring buffer, redacted again (secrets, connection strings, bearer tokens, email addresses) before storage. It serves `GET /v1/platform/logs` and the log part of request lookup for platform admins. It is per process, so a separate worker process has its own buffer and the API cannot see it.
+
+**Metrics.**
+- Process: request count, 4xx/5xx counters, p50/p95 over the last 2000 requests, and per route group over the last 500 (route paths collapsed to two segments, so no ids or query strings are recorded). In memory, reset on restart.
+- Workspace: computed from `runs`, `tool_calls`, `model_calls`, `jobs`, `documents`, `approvals`, `automations` and `audit_events` by `services/metrics.py`, every query filtered by `org_id`. Only counts, timings, costs and error codes are returned.
+- Tool calls record an `error_code` (`no_schema`, `unanswerable`, `policy_violation`, `query_error`, `connector_error`, `model_error`, `internal_error`, `search_error`) and the number of repair retries. Blocked queries keep only the policy message in `output.policy_rejections`, which feeds the policy rejection view.
+- Prometheus: `GET /metrics` (API root, not `/v1`). 404 unless `NEXUS_METRICS_ENABLED`, then a bearer `NEXUS_METRICS_TOKEN` or a platform-admin session.
+
+**Traces and the debug bundle.** `GET /v1/admin/runs/{id}` merges tool calls and model calls into one timeline ordered by offset from the run start. The bundle endpoint removes question text, answers, result rows, emails and secret-looking keys.
+
+**Health.** `run_checks` covers database, migrations, worker, storage, AI provider, search provider, mailer and feature file (plus a configuration check for platform admins). Each worker loop writes a heartbeat row (`platform_settings`, key prefix `worker:`), which is how the API knows a worker is alive. Connection health is recorded in `connection_health_checks` on manual checks and schema syncs only.
+
+**Jobs.** Each attempt appends to `jobs.history` (attempt, worker, start, end, outcome, error), keeping the last 20. A running job whose lock is older than 15 minutes is reported as stale and re-queued by the worker.
+
+**Audit.** The hash chain and the append-only trigger are unchanged. Added: filters (including request id and a set of sensitive actions), a change diff computed from `before`/`after` or `from`/`to` details, an activity summary, request-id lookup, a recorded verification result in `organizations.settings`, and CSV or JSON export. Sign-in events carry no organisation, so the workspace summary counts them through membership. Failed sign-ins for unknown emails are not written.
+
+`GET /health` and `GET /ready` (with a DB check) serve load balancers. Jobs are visible to owners and admins in full and to other members only for jobs they created. An OpenTelemetry exporter is deferred.

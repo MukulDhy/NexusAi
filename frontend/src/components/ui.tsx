@@ -14,7 +14,7 @@ export function Button({ variant = "primary", size = "md", loading, className, c
         "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
         size === "sm" ? "px-2.5 py-1 text-xs" : "px-3.5 py-2 text-sm",
         variant === "primary" && "bg-brand-500 text-white hover:bg-brand-600",
-        variant === "secondary" && "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
+        variant === "secondary" && "border border-slate-300 bg-surface text-slate-700 hover:bg-slate-50",
         variant === "ghost" && "text-slate-600 hover:bg-slate-100",
         variant === "danger" && "bg-red-600 text-white hover:bg-red-700",
         className,
@@ -30,7 +30,7 @@ export function Input({ label, hint, className, ...rest }: InputHTMLAttributes<H
   return (
     <label className="block">
       {label && <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>}
-      <input {...rest} className={clsx("w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 focus:outline-none", className)} />
+      <input {...rest} className={clsx("w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 focus:outline-none", className)} />
       {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
     </label>
   );
@@ -40,7 +40,7 @@ export function Textarea({ label, className, ...rest }: TextareaHTMLAttributes<H
   return (
     <label className="block">
       {label && <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>}
-      <textarea {...rest} className={clsx("w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-100 focus:outline-none", className)} />
+      <textarea {...rest} className={clsx("w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-100 focus:outline-none", className)} />
     </label>
   );
 }
@@ -49,7 +49,7 @@ export function Select({ label, className, children, ...rest }: SelectHTMLAttrib
   return (
     <label className="block">
       {label && <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>}
-      <select {...rest} className={clsx("w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none", className)}>
+      <select {...rest} className={clsx("w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm focus:border-brand-500 focus:outline-none", className)}>
         {children}
       </select>
     </label>
@@ -58,7 +58,7 @@ export function Select({ label, className, children, ...rest }: SelectHTMLAttrib
 
 export function Card({ className, children, title, actions }: { className?: string; children: ReactNode; title?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className={clsx("rounded-xl border border-slate-200 bg-white", className)}>
+    <div className={clsx("rounded-xl border border-slate-200 bg-surface", className)}>
       {(title || actions) && (
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
           <div className="font-medium text-slate-900">{title}</div>
@@ -102,7 +102,7 @@ export function Spinner({ label }: { label?: string }) {
 
 export function EmptyState({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-surface px-6 py-12 text-center">
       <div className="mb-3 text-slate-400">{icon || <Inbox className="h-8 w-8" />}</div>
       <div className="font-medium text-slate-900">{title}</div>
       {children && <div className="mt-1 max-w-md text-sm text-slate-500">{children}</div>}
@@ -145,8 +145,8 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} className={clsx("max-h-[90vh] w-full overflow-auto rounded-xl bg-white shadow-xl", wide ? "max-w-3xl" : "max-w-lg")} onMouseDown={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onMouseDown={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={clsx("max-h-[90vh] w-full overflow-auto rounded-xl bg-surface shadow-xl", wide ? "max-w-3xl" : "max-w-lg")} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
           <h2 className="font-semibold text-slate-900">{title}</h2>
           <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100" aria-label="Close"><X className="h-4 w-4" /></button>
@@ -163,7 +163,7 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
     <label className={clsx("inline-flex cursor-pointer items-center gap-2 text-sm", disabled && "opacity-50")}>
       <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}
         className={clsx("relative h-5 w-9 rounded-full transition", checked ? "bg-brand-500" : "bg-slate-300")}>
-        <span className={clsx("absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition", checked ? "left-4.5" : "left-0.5")} />
+        <span className={clsx("absolute top-0.5 h-4 w-4 rounded-full bg-surface shadow transition", checked ? "left-4.5" : "left-0.5")} />
       </button>
       {label}
     </label>
@@ -197,7 +197,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="fixed right-4 bottom-4 z-[60] space-y-2" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={clsx("rounded-lg px-4 py-2.5 text-sm text-white shadow-lg", t.kind === "ok" ? "bg-slate-900" : "bg-red-600")}>{t.text}</div>
+          <div key={t.id} className={clsx("rounded-lg px-4 py-2.5 text-sm text-white shadow-lg", t.kind === "ok" ? "bg-ink-900 dark:ring-1 dark:ring-white/15" : "bg-red-600")}>{t.text}</div>
         ))}
       </div>
     </ToastCtx.Provider>

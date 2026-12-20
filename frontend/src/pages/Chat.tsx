@@ -25,7 +25,7 @@ function SourcePicker({ value, onChange }: { value: string[]; onChange: (v: stri
         <SlidersHorizontal className="h-3.5 w-3.5" /> {label}
       </button>
       {open && (
-        <div className="absolute bottom-full left-0 z-20 mb-1 w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+        <div className="absolute bottom-full left-0 z-20 mb-1 w-72 rounded-xl border border-slate-200 bg-surface p-2 shadow-lg">
           <div className="px-2 pt-1 pb-2 text-xs text-slate-500">Limit which sources NexusAI may use. Leave all unchecked to let the agent choose.</div>
           {active.map((c) => (
             <label key={c.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50">
@@ -76,7 +76,7 @@ function ConversationList({ activeId }: { activeId?: string }) {
     }
   };
   return (
-    <div className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
+    <div className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-surface">
       <div className="space-y-2 p-3">
         <Button className="w-full" onClick={() => nav("/app/chat")}><Plus className="h-4 w-4" /> New conversation</Button>
         <div className="relative">
@@ -283,7 +283,7 @@ export default function Chat() {
                 <Steps steps={liveHere.steps} live />
                 {liveHere.text ? <AnswerMarkdown text={liveHere.text} /> : <div className="typing flex gap-1 py-2 text-2xl leading-none text-slate-400"><span>•</span><span>•</span><span>•</span></div>}
                 {liveHere.artifacts.filter((a) => a.kind === "sql").map((a) => (
-                  <div key={a.data.id} className="mt-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                  <div key={a.data.id} className="mt-2 rounded-lg border border-slate-200 bg-surface px-3 py-2 text-xs text-slate-600">
                     <b className="text-brand-700">[{a.data.id}]</b> {a.data.question} — {a.data.status === "ok" ? `${a.data.row_count} rows` : a.data.error || a.data.status}
                   </div>
                 ))}
@@ -292,7 +292,7 @@ export default function Chat() {
             <div ref={bottomRef} />
           </div>
         </div>
-        <div className="border-t border-slate-200 bg-white px-6 py-3">
+        <div className="border-t border-slate-200 bg-surface px-6 py-3">
           <div className="mx-auto max-w-3xl">
             <div className="rounded-2xl border border-slate-300 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100">
               <textarea aria-label="Message" rows={2} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} maxLength={8000}

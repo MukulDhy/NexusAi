@@ -20,17 +20,20 @@ import uuid
 from collections.abc import Callable
 from datetime import timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db import session_scope
-from app.models import Job, utcnow
+from app.models import Job, PlatformSetting, utcnow
+from app.observability import current_request_id, set_request_id
 
 log = logging.getLogger("nexus.jobs")
 
 WORKER_ID = f"{socket.gethostname()}-{os.getpid()}"
 SAFE_ERRORS = {"ConnectorError", "GatewayError", "NoModelConfigured", "SQLPolicyError", "ParseError", "QuotaExceeded"}
+LAST_JOB_AT = None  # when this process last finished a job attempt (exposed through the worker heartbeat)
+HEARTBEAT_PREFIX = "worker:"
 HANDLERS: dict[str, Callable[["JobContext"], dict | None]] = {}
 
 
@@ -66,7 +69,7 @@ def enqueue(
         id=uuid.uuid4(), org_id=org_id, kind=kind, title=title or kind, payload=payload, created_by=created_by,
         idempotency_key=idempotency_key, max_attempts=max_attempts, status="queued",
         run_after=run_after or utcnow(), created_at=utcnow(), progress=0, attempts=0, result={},
-        cancel_requested=False, progress_message="",
+        cancel_requested=False, progress_message="", request_id=current_request_id(), history=[],
     )
     stmt = insert(Job).values(**values)
     if idempotency_key:
@@ -103,7 +106,32 @@ def claim_next(db: Session) -> Job | None:
         job.status, job.locked_by, job.locked_at = "running", WORKER_ID, utcnow()
         job.started_at = job.started_at or utcnow()
         job.attempts += 1
+        job.history = [*(job.history or [])[-19:], {"attempt": job.attempts, "worker": WORKER_ID,
+                                                  "started_at": utcnow().isoformat(), "outcome": "running"}]
     return job
+
+
+def _close_attempt(job: Job, outcome: str, error: str | None = None) -> None:
+    """Mark the current attempt finished in the job's history (error text is the already-safe job error)."""
+    hist = list(job.history or [])
+    if hist and hist[-1].get("outcome") == "running":
+        hist[-1] = {**hist[-1], "finished_at": utcnow().isoformat(), "outcome": outcome, "error": (error or "")[:300]}
+    else:
+        hist.append({"attempt": job.attempts, "finished_at": utcnow().isoformat(), "outcome": outcome, "error": (error or "")[:300]})
+    job.history = hist[-20:]
+
+
+def _settle(jid: uuid.UUID, outcome: str, **values) -> None:
+    """Record the end of an attempt and apply the resulting job state in one transaction."""
+    global LAST_JOB_AT
+    with session_scope() as db:
+        j = db.get(Job, jid)
+        if j is None:
+            return
+        for k, v in values.items():
+            setattr(j, k, v)
+        _close_attempt(j, outcome, values.get("error"))
+    LAST_JOB_AT = utcnow()
 
 
 def recover_stale(db: Session, stale_after: timedelta = timedelta(minutes=15)) -> int:
@@ -111,6 +139,7 @@ def recover_stale(db: Session, stale_after: timedelta = timedelta(minutes=15)) -
         select(Job).where(Job.status == "running", Job.locked_at < utcnow() - stale_after).with_for_update(skip_locked=True)
     ).all()
     for j in rows:
+        _close_attempt(j, "interrupted", "The worker stopped responding.")
         if j.attempts >= j.max_attempts:
             j.status, j.error, j.finished_at = "failed", "The job was interrupted too many times.", utcnow()
         else:
@@ -124,8 +153,10 @@ def run_one() -> bool:
         if not job:
             return False
         jid, org_id, kind, payload, attempt, max_attempts = job.id, job.org_id, job.kind, dict(job.payload), job.attempts, job.max_attempts
+        set_request_id(job.request_id or None)  # logs and audit rows written by the handler carry the originating request id
         if job.cancel_requested:
             job.status, job.finished_at = "cancelled", utcnow()
+            _close_attempt(job, "cancelled")
             return True
     fn = HANDLERS.get(kind)
     ctx = JobContext(jid, org_id, payload, attempt)
@@ -133,26 +164,20 @@ def run_one() -> bool:
         if fn is None:
             raise RuntimeError(f"No handler for job kind {kind}")
         result = fn(ctx) or {}
-        with session_scope() as db:
-            db.execute(update(Job).where(Job.id == jid).values(
-                status="succeeded", result=result, progress=100, finished_at=utcnow(), error=None))
+        _settle(jid, "succeeded", status="succeeded", result=result, progress=100, finished_at=utcnow(), error=None)
     except JobCancelled:
-        with session_scope() as db:
-            db.execute(update(Job).where(Job.id == jid).values(status="cancelled", finished_at=utcnow()))
+        _settle(jid, "cancelled", status="cancelled", finished_at=utcnow())
     except RetryableJobError as e:
-        with session_scope() as db:
-            if attempt < max_attempts:
-                delay = timedelta(seconds=min(300, 5 * 2 ** attempt))
-                db.execute(update(Job).where(Job.id == jid).values(
-                    status="queued", run_after=utcnow() + delay, error=str(e)[:500], locked_by=None))
-            else:
-                db.execute(update(Job).where(Job.id == jid).values(status="failed", error=str(e)[:500], finished_at=utcnow()))
+        if attempt < max_attempts:
+            delay = timedelta(seconds=min(300, 5 * 2 ** attempt))
+            _settle(jid, "retry", status="queued", run_after=utcnow() + delay, error=str(e)[:500], locked_by=None)
+        else:
+            _settle(jid, "failed", status="failed", error=str(e)[:500], finished_at=utcnow())
     except Exception as e:  # noqa: BLE001
         log.error("job %s (%s) failed: %s", jid, kind, traceback.format_exc())
         safe = type(e).__name__ in SAFE_ERRORS or isinstance(e, ValueError)
         msg = str(e) if safe else "The job failed unexpectedly. Retry it, or contact an administrator."
-        with session_scope() as db:
-            db.execute(update(Job).where(Job.id == jid).values(status="failed", error=msg[:500], finished_at=utcnow()))
+        _settle(jid, "failed", status="failed", error=msg[:500], finished_at=utcnow())
     return True
 
 
@@ -174,8 +199,26 @@ class Worker:
         with session_scope() as db:
             recover_stale(db)
             deliver_pending(db)
+        self.heartbeat()
         with session_scope() as db:
             schedule_due(db)
+
+    def heartbeat(self) -> None:
+        """Record that this worker is alive (read by the System health page). Never raises."""
+        try:
+            with session_scope() as db:
+                key = (HEARTBEAT_PREFIX + WORKER_ID)[:64]
+                value = {"worker": WORKER_ID, "at": utcnow().isoformat(),
+                         "last_job_at": LAST_JOB_AT.isoformat() if LAST_JOB_AT else None}
+                row = db.get(PlatformSetting, key)
+                if row:
+                    row.value, row.updated_at = value, utcnow()
+                else:
+                    db.add(PlatformSetting(key=key, value=value))
+                db.execute(delete(PlatformSetting).where(PlatformSetting.key.like(HEARTBEAT_PREFIX + "%"),
+                                                         PlatformSetting.updated_at < utcnow() - timedelta(days=2)))
+        except Exception:  # noqa: BLE001
+            log.warning("worker heartbeat failed", exc_info=True)
 
     def run_forever(self) -> None:
         import app.services.handlers  # noqa: F401  (register handlers)

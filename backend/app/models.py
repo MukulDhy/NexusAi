@@ -187,6 +187,21 @@ class Connection(Base):
     created_at: Mapped[datetime] = ts()
 
 
+class ConnectionHealthCheck(Base):
+    """One connectivity check of a data source (manual check or schema sync). Message is the safe connector error."""
+
+    __tablename__ = "connection_health_checks"
+    __table_args__ = (Index("ix_conn_health_conn_time", "connection_id", "checked_at"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    org_id: Mapped[uuid.UUID] = org_fk()
+    connection_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("connections.id", ondelete="CASCADE"))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    message: Mapped[str] = mapped_column(String(300), default="")
+    source: Mapped[str] = mapped_column(String(16), default="manual")  # manual | sync
+    checked_at: Mapped[datetime] = ts()
+
+
 class SchemaSnapshot(Base):
     __tablename__ = "schema_snapshots"
     __table_args__ = (UniqueConstraint("connection_id", "version"),)
@@ -309,6 +324,7 @@ class Run(Base):
     """One AI execution (chat answer, report generation, research...). Holds the trace."""
 
     __tablename__ = "runs"
+    __table_args__ = (Index("ix_runs_org_started", "org_id", "started_at"),)
     id: Mapped[uuid.UUID] = uuid_pk()
     org_id: Mapped[uuid.UUID] = org_fk()
     user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
@@ -323,6 +339,7 @@ class Run(Base):
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ttft_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    request_id: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)
     started_at: Mapped[datetime] = ts()
     finished_at: Mapped[datetime | None] = ts(nullable=True)
 
@@ -340,6 +357,8 @@ class ToolCall(Base):
     output: Mapped[dict] = mapped_column(JSONB, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="running")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    retries: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     started_at: Mapped[datetime] = ts()
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
@@ -388,6 +407,9 @@ class Job(Base):
     run_after: Mapped[datetime] = ts()
     locked_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
     locked_at: Mapped[datetime | None] = ts(nullable=True)
+    request_id: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)
+    # One entry per attempt: {attempt, worker, started_at, finished_at, outcome, error}
+    history: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_at: Mapped[datetime] = ts()
     started_at: Mapped[datetime | None] = ts(nullable=True)
@@ -541,7 +563,7 @@ class AuditEvent(Base):
     row stores a hash chained to the previous row of the same org for tamper evidence."""
 
     __tablename__ = "audit_events"
-    __table_args__ = (Index("ix_audit_org_time", "org_id", "created_at"),)
+    __table_args__ = (Index("ix_audit_org_time", "org_id", "created_at"), Index("ix_audit_request_id", "request_id"))
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     org_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)

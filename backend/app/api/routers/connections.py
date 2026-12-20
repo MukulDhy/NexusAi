@@ -1,5 +1,6 @@
 """Data source management, schema explorer, business glossary and manual (validated) queries."""
 
+import time
 import uuid
 from typing import Literal
 
@@ -18,7 +19,7 @@ from app.security.crypto import decrypt_secret, encrypt_secret
 from app.security.rbac import Perm
 from app.services import jobs
 from app.services.audit import audit
-from app.services.connections import latest_snapshot, sync_schema
+from app.services.connections import latest_snapshot, record_health, sync_schema
 from app.services.plans import check_quota
 
 router = APIRouter(prefix="/v1/connections", tags=["data sources"])
@@ -267,13 +268,16 @@ def available_schemas(conn_id: uuid.UUID, db: DB, t: TenantContext = require(Per
 @router.post("/{conn_id}/check")
 def check_health(conn_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.CONNECTIONS_MANAGE)):
     c = get_owned(db, Connection, conn_id, t)
+    t0 = time.perf_counter()
     try:
         res = build_connector(c).test()
         c.health, c.health_message = "ok", ""
+        record_health(db, c, True, int((time.perf_counter() - t0) * 1000))
     except Exception as e:  # noqa: BLE001
         msg = str(e) if isinstance(e, ConnectorError) else "Could not connect to the database."
         res = {"ok": False, "error": msg}
         c.health, c.health_message = "error", msg
+        record_health(db, c, False, int((time.perf_counter() - t0) * 1000), msg)
     c.last_checked_at = utcnow()
     return res
 

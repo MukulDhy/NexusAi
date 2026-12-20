@@ -33,7 +33,7 @@ export default function Research() {
           </div>
         </div>
       )}
-      <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-surface p-4 shadow-sm">
         <div className="flex items-center gap-2">
           <Search className="h-5 w-5 text-slate-400" />
           <input aria-label="Research question" disabled={!ready} value={q} onChange={(e) => setQ(e.target.value)} placeholder="What do you want to research?" className="flex-1 bg-transparent py-2 text-sm outline-none" />

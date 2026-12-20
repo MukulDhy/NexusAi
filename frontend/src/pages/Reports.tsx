@@ -41,7 +41,7 @@ export default function Reports() {
         <div className="mb-6">
           <div className="mb-2 text-sm font-medium text-slate-700">Start from a template</div>
           <div className="flex flex-wrap gap-2">
-            {(templates.data || []).map((t) => <button key={t.kind} disabled={!org?.ai_enabled} onClick={() => pick(t.kind)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm hover:border-brand-500 disabled:opacity-50">{KIND_LABEL[t.kind] || t.kind}</button>)}
+            {(templates.data || []).map((t) => <button key={t.kind} disabled={!org?.ai_enabled} onClick={() => pick(t.kind)} className="rounded-lg border border-slate-200 bg-surface px-3 py-2 text-sm hover:border-brand-500 disabled:opacity-50">{KIND_LABEL[t.kind] || t.kind}</button>)}
           </div>
           {!org?.ai_enabled && <p className="mt-2 text-xs text-amber-700">Report generation needs an AI model. Add your API key in Settings → AI keys.</p>}
         </div>
@@ -50,7 +50,7 @@ export default function Reports() {
       <ErrorBox error={list.error} />
       {list.data?.length === 0 && <EmptyState icon={<FileText className="h-8 w-8" />} title="No reports yet">Generate a report from a template or your own brief.</EmptyState>}
       {(list.data?.length || 0) > 0 && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-surface">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-2.5">Report</th><th>Type</th><th>Status</th><th>Visibility</th><th>Updated</th></tr></thead>
             <tbody>

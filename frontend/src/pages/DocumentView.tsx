@@ -32,7 +32,7 @@ export default function DocumentView() {
       <PageHeader title={d.title} description={<span className="flex items-center gap-2">{d.filename} · version {d.version} · {d.chunk_count} chunks · indexed {fmtDate(d.indexed_at)} <StatusBadge status={d.status} /></span>}
         actions={<Button variant="secondary" onClick={() => download(`/v1/documents/${d.id}/download`, d.filename).catch((e) => toast(errMsg(e), "error"))}><Download className="h-4 w-4" /> Original</Button>} />
       {d.status !== "indexed" && <p className="mb-4 text-sm text-slate-500">This document is not indexed{d.error ? `: ${d.error}` : "."}</p>}
-      <div className="rounded-xl border border-slate-200 bg-white p-6">
+      <div className="rounded-xl border border-slate-200 bg-surface p-6">
         {sections.map((s: any) => (
           <section key={s.key} className="mb-5">
             <div className="mb-1 text-xs font-semibold tracking-wide text-slate-400 uppercase">{s.page ? `Page ${s.page} · ` : ""}{s.section}</div>

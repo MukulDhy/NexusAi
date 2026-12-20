@@ -76,7 +76,8 @@ def stream_answer(caller: Caller, conversation_id: uuid.UUID, user_message_id: u
         question = user_msg.content
         history = build_history(db, conversation_id, user_msg)
         scope = build_scope(db, org, caller.user_id, caller.role, conv.source_ids)
-        run = Run(org_id=caller.org_id, user_id=caller.user_id, conversation_id=conversation_id, kind="chat")
+        run = Run(org_id=caller.org_id, user_id=caller.user_id, conversation_id=conversation_id, kind="chat",
+                  request_id=request_id)
         db.add(run)
         db.flush()
         run_id = run.id

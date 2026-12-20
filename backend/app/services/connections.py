@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.connectors.base import ConnectorError, build_connector
 from app.connectors.postgres import schema_diff, schema_fingerprint
 from app.db import session_scope
-from app.models import Connection, SchemaSnapshot, SemanticNote, utcnow
+from app.models import Connection, ConnectionHealthCheck, SchemaSnapshot, SemanticNote, utcnow
 from app.security.crypto import encrypt_secret
 from app.services import jobs
 
@@ -21,16 +22,35 @@ def latest_snapshot(db: Session, connection_id: uuid.UUID) -> SchemaSnapshot | N
                      .order_by(SchemaSnapshot.version.desc()).limit(1))
 
 
+HEALTH_KEEP = 200  # checks kept per connection
+
+
+def record_health(db: Session, conn: Connection, ok: bool, latency_ms: int | None, message: str = "", source: str = "manual") -> None:
+    """Append a health-check row (message is the connector's safe error text, never a driver trace) and trim old ones."""
+    db.add(ConnectionHealthCheck(org_id=conn.org_id, connection_id=conn.id, ok=ok, latency_ms=latency_ms,
+                                 message=(message or "")[:300], source=source))
+    db.flush()
+    cutoff = db.scalar(select(ConnectionHealthCheck.id).where(ConnectionHealthCheck.connection_id == conn.id)
+                       .order_by(ConnectionHealthCheck.id.desc()).offset(HEALTH_KEEP).limit(1))
+    if cutoff:
+        db.execute(delete(ConnectionHealthCheck).where(ConnectionHealthCheck.connection_id == conn.id,
+                                                       ConnectionHealthCheck.id <= cutoff))
+
+
 def sync_schema(db: Session, conn: Connection) -> SchemaSnapshot:
     connector = build_connector(conn)
+    t0 = time.perf_counter()
     try:
         schema = connector.introspect()
         conn.health, conn.health_message = "ok", ""
+        record_health(db, conn, True, int((time.perf_counter() - t0) * 1000), source="sync")
     except ConnectorError as e:
         conn.health, conn.health_message, conn.last_checked_at = "error", str(e), utcnow()
+        record_health(db, conn, False, int((time.perf_counter() - t0) * 1000), str(e), "sync")
         raise
     except Exception:  # noqa: BLE001 - unexpected driver error: never surface raw driver text
         conn.health, conn.health_message, conn.last_checked_at = "error", "Schema discovery failed.", utcnow()
+        record_health(db, conn, False, int((time.perf_counter() - t0) * 1000), "Schema discovery failed.", "sync")
         raise ConnectorError("Schema discovery failed.") from None
     conn.last_checked_at = conn.last_synced_at = utcnow()
     fp = schema_fingerprint(schema)

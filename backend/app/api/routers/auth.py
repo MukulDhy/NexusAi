@@ -145,6 +145,8 @@ def login(body: LoginIn, request: Request, response: Response, db: DB):
             user.failed_logins += 1
             if user.failed_logins >= LOCK_AFTER:
                 user.locked_until, user.failed_logins = now + LOCK_FOR, 0
+                audit(db, "auth.account_locked", actor_id=user.id, actor_email=email, ip=client_ip(request), outcome="denied",
+                      details={"locked_minutes": int(LOCK_FOR.total_seconds() // 60)})
             audit(db, "auth.login", actor_id=user.id, actor_email=email, ip=client_ip(request), outcome="denied")
         db.commit()
         raise Unauthorized("Incorrect email or password.")

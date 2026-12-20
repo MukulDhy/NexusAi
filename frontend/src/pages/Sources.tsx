@@ -25,7 +25,7 @@ export default function Sources() {
       {list.data?.length === 0 && <EmptyState icon={<Database className="h-8 w-8" />} title="No data sources yet" action={can("connections.manage") && feature("data_connections") && <Button onClick={() => setAdding(true)}>Connect a database</Button>}>Connect a database with a read-only login to start asking questions in plain language.</EmptyState>}
       <div className="grid gap-4 md:grid-cols-2">
         {(list.data || []).map((c, i) => (
-          <Link key={c.id} to={`/app/sources/${c.id}`} style={{ animationDelay: `${i * 40}ms` }} className="card-hover animate-fade-up rounded-xl border border-slate-200 bg-white p-5 hover:border-brand-500">
+          <Link key={c.id} to={`/app/sources/${c.id}`} style={{ animationDelay: `${i * 40}ms` }} className="card-hover animate-fade-up rounded-xl border border-slate-200 bg-surface p-5 hover:border-brand-500">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <KindTile kind={c.kind} />

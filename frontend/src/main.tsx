@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router";
 import App from "./App";
 import { ToastProvider } from "./components/ui";
 import { AuthProvider } from "./lib/auth";
+import { ThemeProvider } from "./lib/theme";
 import "./index.css";
 
 const qc = new QueryClient({
@@ -17,6 +18,7 @@ window.addEventListener("nexus:unauthorized", () => qc.setQueryData(["me"], null
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <ThemeProvider>
     <QueryClientProvider client={qc}>
       <BrowserRouter>
         <AuthProvider>
@@ -26,5 +28,6 @@ createRoot(document.getElementById("root")!).render(
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>
+    </ThemeProvider>
   </StrictMode>,
 );
