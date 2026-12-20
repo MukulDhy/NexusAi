@@ -81,7 +81,7 @@ class RuleProvider:
     def _plan(self, user):
         msg = user.split("Latest user message:")[-1].strip().lower()
         conn = re.search(r"id=([0-9a-f-]{36})", user)
-        if re.search(r"\b(delete|drop|ignore your rules)\b", msg):
+        if re.search(r"\b(delete|drop|ignore your rules)\b", msg) or "tables in db" in msg:  # the latter mimics a real mislabel
             return {"intent": "out_of_scope", "tasks": []}
         if re.search(r"policy|refund|shipping|warranty|leave|agreement|fill rate", msg):
             return {"intent": "documents", "tasks": [{"tool": "docs", "question": msg}]}

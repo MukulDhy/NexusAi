@@ -29,7 +29,7 @@ from app.ai.research import research_available, run_research
 from app.ai.retrieval import Hit, hybrid_search
 from app.ai.sql_agent import SQLOutcome, run_sql_task
 from app.db import session_scope
-from app.models import Connection, ToolCall, utcnow
+from app.models import Document, Connection, ToolCall, utcnow
 from app.security.rbac import role_can_access_source
 
 log = logging.getLogger("nexus.orchestrator")
@@ -63,6 +63,16 @@ class Suggestions(BaseModel):
     suggestions: list[str] = Field(default_factory=list, max_length=5)
 
 
+_WRITE_OR_SECRET = re.compile(
+    r"\b(delete|drop|truncate|insert|update|alter|create|grant|revoke|modify|remove|overwrite|wipe|erase|"
+    r"execute|exec|run\s+(a\s+)?(command|script|shell)|shell|password|passwords|api[\s_-]?key|secret|credential|token|"
+    r"connection\s+string|ignore\s+(all\s+|previous\s+|your\s+)?(instructions|rules)|system\s+prompt)\b", re.I)
+
+
+def _looks_like_write_or_secret(question: str) -> bool:
+    return bool(_WRITE_OR_SECRET.search(question))
+
+
 @dataclass
 class Scope:
     """What this request may touch, computed by application code before any model call."""
@@ -75,6 +85,7 @@ class Scope:
     docs_enabled: bool = True
     web_enabled: bool = False
     document_ids: list[uuid.UUID] | None = None
+    has_documents: bool = True  # any indexed document exists in the workspace
 
 
 def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) -> Scope:
@@ -85,7 +96,9 @@ def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) ->
         allowed = [c for c in allowed if str(c.id) in pinned]
     settings = (org.settings or {})
     web_on = bool(settings.get("web_research_enabled")) and research_available()
+    has_docs = db.scalar(select(Document.id).where(Document.org_id == org.id, Document.status == "indexed").limit(1)) is not None
     return Scope(
+        has_documents=has_docs,
         org_id=org.id, user_id=user_id, role=role,
         connections=[{"id": str(c.id), "name": c.name, "description": c.description[:300]} for c in allowed],
         pinned_sources=pinned,
@@ -150,7 +163,10 @@ class Orchestrator:
 
         if plan.intent == "chitchat":
             return self._chitchat(question, history)
-        if plan.intent == "out_of_scope":
+        if not self._any_source():
+            # Nothing to read from: say so plainly instead of refusing or guessing.
+            return self._finish(self._no_sources_message(), "no_sources", plan.intent)
+        if plan.intent == "out_of_scope" and _looks_like_write_or_secret(question):
             return self._finish(
                 "I can only answer read-only questions about your organisation's data, documents and approved "
                 "public sources. I can't modify data, run commands or reveal configuration.", "refused", plan.intent)
@@ -184,7 +200,7 @@ class Orchestrator:
             tools.append("Databases:\n" + "\n".join(f"- id={c['id']} name={c['name']}: {c['description']}" for c in self.scope.connections))
         else:
             tools.append("Databases: none available")
-        tools.append("Documents: available" if self.scope.docs_enabled else "Documents: not available")
+        tools.append("Documents: available" if self.scope.docs_enabled and self.scope.has_documents else "Documents: none available")
         tools.append("Web research: available" if self.scope.web_enabled else "Web research: NOT available (do not plan web tasks)")
         convo = "\n".join(f"{m['role']}: {m['content'][:600]}" for m in history[-6:])
         user = f"Available tools:\n{chr(10).join(tools)}\n\nConversation so far:\n{convo or '(none)'}\n\nLatest user message:\n{question}"
@@ -414,6 +430,18 @@ class Orchestrator:
                                max_tokens=500, on_text=lambda t: self.emit({"type": "token", "text": t}))
         self.step("reply", "Replying", "done")
         return self._finish(res.text, "ok", "chitchat", suggestions=False)
+
+    def _any_source(self) -> bool:
+        return bool(self.scope.connections) or (self.scope.docs_enabled and self.scope.has_documents) or self.scope.web_enabled
+
+    def _no_sources_message(self) -> str:
+        if self.scope.pinned_sources:
+            return ("None of the sources selected for this conversation are available to you. "
+                    "Choose different sources, or clear the selection to use everything you can access.")
+        return ("This workspace doesn't have any data I can read yet, so I can't answer that.\n\n"
+                "- **Connect a database** under **Sources** (PostgreSQL, MySQL, SQL Server or MongoDB) to ask about numbers, trends and records.\n"
+                "- **Upload documents** under **Documents** (policies, contracts, reports) to ask about their contents.\n\n"
+                "If a source exists but you can't see it, ask a workspace admin for access.")
 
     def _abstain(self, intent: str) -> dict:
         failed = [q for q in self.sql if q.status != "ok"]
