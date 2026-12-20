@@ -100,6 +100,7 @@ Model-quality evaluations, such as NL→SQL accuracy against gold queries, retri
 ## Documentation
 
 - [docs/guide/](docs/guide/README.md): full guide: what NexusAI does, setup, configuration (every setting), user guide, security and limits, API reference, admin console and feature switches
+- [docs/guide/09-connecting-databases.md](docs/guide/09-connecting-databases.md): connect local and online PostgreSQL, MySQL, SQL Server and MongoDB
 - [docs/architecture.md](docs/architecture.md): architecture, components, data model, request flows, security model
 - [docs/roadmap.md](docs/roadmap.md): phased plan, acceptance status, known limitations and deferred work
 - [docs/decisions/](docs/decisions/): architecture decision records
