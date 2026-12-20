@@ -88,6 +88,8 @@ class Settings(BaseSettings):
 
     # --- Rate limiting (per user, per minute) ---
     rate_limit_per_minute: int = 120
+    # Unauthenticated auth endpoints (login/register/forgot-password), per client IP per minute
+    auth_rate_limit_per_minute: int = 20
     run_worker_in_process: bool = True
 
     @field_validator("secret_key")

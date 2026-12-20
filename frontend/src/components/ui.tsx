@@ -1,6 +1,7 @@
 import clsx from "clsx";
-import { AlertTriangle, Inbox, Loader2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Inbox, Loader2, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { ApiError } from "../lib/api";
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger"; size?: "sm" | "md"; loading?: boolean };
@@ -231,5 +232,17 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Back link: returns to the previous in-app page when there is one, otherwise to the parent list. */
+export function BackLink({ to, children }: { to: string; children: ReactNode }) {
+  const nav = useNavigate();
+  const loc = useLocation();
+  return (
+    <Link to={to} onClick={(e) => { if (loc.key !== "default") { e.preventDefault(); nav(-1); } }}
+      className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
+      <ArrowLeft className="h-4 w-4" /> {children}
+    </Link>
   );
 }

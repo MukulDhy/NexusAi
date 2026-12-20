@@ -207,6 +207,6 @@ def run_evals(ctx: jobs.JobContext) -> dict:
                 out = suite_agent(org, user_id)
             else:
                 continue
-            db.add(EvalRun(suite=name, dataset_version=ds.VERSION, model_config_label=label, summary=out["summary"], results=out["results"]))
+            db.add(EvalRun(org_id=ctx.org_id, suite=name, dataset_version=ds.VERSION, model_config_label=label, summary=out["summary"], results=out["results"]))
             summaries[name] = out["summary"]
     return {"dataset_version": ds.VERSION, "model": label, "summaries": summaries}

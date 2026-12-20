@@ -175,6 +175,8 @@ def members(t: Tenant, db: DB):
 
 
 def _owner_count(db, org_id) -> int:
+    # Serialise concurrent role changes/removals so two owners cannot both demote/leave at once.
+    db.execute(select(Organization.id).where(Organization.id == org_id).with_for_update())
     return db.scalar(select(func.count()).select_from(Membership).where(Membership.org_id == org_id, Membership.role == "owner"))
 
 
@@ -251,6 +253,9 @@ def accept_invitation_for(db, user: User, token: str) -> Membership:
     inv = db.scalar(select(Invitation).where(Invitation.token_hash == hash_token(token)))
     if not inv or inv.accepted_at or inv.revoked_at or inv.expires_at < utcnow():
         raise AppError("This invitation is invalid or has expired.", code="invalid_invitation", status=400)
+    org = db.get(Organization, inv.org_id)
+    if not org or org.deleted_at:
+        raise AppError("This workspace no longer exists.", code="invalid_invitation", status=400)
     if inv.email != user.email:
         raise Forbidden("This invitation was sent to a different email address.")
     m = db.scalar(select(Membership).where(Membership.org_id == inv.org_id, Membership.user_id == user.id))
@@ -273,6 +278,8 @@ def preview_invitation(token: str, db: DB):
     if not inv or inv.accepted_at or inv.revoked_at or inv.expires_at < utcnow():
         raise AppError("This invitation is invalid or has expired.", code="invalid_invitation", status=400)
     org = db.get(Organization, inv.org_id)
+    if not org or org.deleted_at:
+        raise AppError("This invitation is invalid or has expired.", code="invalid_invitation", status=400)
     return {"org_name": org.name, "email": inv.email, "role": inv.role,
             "has_account": bool(db.scalar(select(User.id).where(User.email == inv.email)))}
 

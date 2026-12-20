@@ -561,6 +561,7 @@ class AuditEvent(Base):
 class EvalRun(Base):
     __tablename__ = "eval_runs"
     id: Mapped[uuid.UUID] = uuid_pk()
+    org_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), index=True, nullable=True)
     suite: Mapped[str] = mapped_column(String(48))
     dataset_version: Mapped[str] = mapped_column(String(32))
     model_config_label: Mapped[str] = mapped_column(String(200), default="")

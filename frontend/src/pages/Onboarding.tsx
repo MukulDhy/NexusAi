@@ -31,6 +31,7 @@ export default function Onboarding() {
           {step === 2 && <ConnectStep demo={demo} onNext={() => setStep(3)} />}
           {step === 3 && <UploadStep onNext={() => setStep(4)} />}
           {step === 4 && <DoneStep demo={demo} />}
+          {step >= 2 && <div className="mt-6 border-t border-slate-100 pt-4"><button type="button" className="text-sm text-slate-500 hover:text-slate-700" onClick={() => setStep(step - 1)}>← Back</button></div>}
         </div>
       </main>
     </div>

@@ -133,7 +133,7 @@ def document_content(doc_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.
 def download(doc_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.VIEW)):
     d = _get_visible(db, t, doc_id)
     audit(db, "document.downloaded", **t.audit_kwargs(), resource_type="document", resource_id=d.id)
-    safe_name = "".join(ch for ch in d.filename if ch.isalnum() or ch in "._- ") or "document"
+    safe_name = "".join(ch for ch in d.filename if (ch.isascii() and ch.isalnum()) or ch in "._- ") or "document"
     return Response(storage.get(d.storage_key), media_type=d.mime or "application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{safe_name}"',
                              "X-Content-Type-Options": "nosniff"})

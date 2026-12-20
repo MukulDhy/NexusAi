@@ -53,8 +53,9 @@ function WorkspaceSwitcher() {
     mutationFn: (id: string) => api.post("/v1/orgs/switch", { org_id: id }),
     onSuccess: async () => {
       setOpen(false);
-      qc.clear();
-      await qc.invalidateQueries();
+      // Drop every workspace-scoped cache but keep the session so the shell does not unmount.
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" && q.queryKey[0] !== "org" });
+      await qc.invalidateQueries({ queryKey: ["me"] });
       nav("/app");
     },
     onError: (e: any) => toast(e.message, "error"),
@@ -89,6 +90,15 @@ function Notifications() {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
   const nav = useNavigate();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", h);
+    document.addEventListener("keydown", k);
+    return () => { document.removeEventListener("mousedown", h); document.removeEventListener("keydown", k); };
+  }, [open]);
   const q = useQuery<any[]>({ queryKey: ["notifications"], queryFn: () => api.get("/v1/notifications"), refetchInterval: 30_000 });
   const unread = (q.data || []).filter((n) => !n.read).length;
   const readAll = useMutation({ mutationFn: () => api.post("/v1/notifications/read-all"), onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }) });
@@ -99,8 +109,8 @@ function Notifications() {
     if (n.link) nav(n.link.startsWith("http") ? new URL(n.link).pathname : n.link);
   };
   return (
-    <div className="relative">
-      <button onClick={() => setOpen(!open)} className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
+    <div className="relative" ref={ref}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
         <Bell className="h-5 w-5" />
         {unread > 0 && <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">{unread}</span>}
       </button>
@@ -135,7 +145,7 @@ export default function Layout() {
     await api.post("/v1/auth/logout").catch(() => {});
     qc.clear();
     qc.setQueryData(["me"], null);
-    nav("/login");
+    nav("/login", { replace: true });
   };
   return (
     <div className="flex h-full">

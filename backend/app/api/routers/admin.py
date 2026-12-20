@@ -2,9 +2,10 @@
 
 import uuid
 from datetime import timedelta
+from typing import Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, func, select
 
 from app.api.deps import DB, Auth, Tenant, get_owned, require, TenantContext
@@ -21,7 +22,8 @@ router = APIRouter(prefix="/v1", tags=["admin"])
 
 class EvalIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    suites: list[str] = ["policy", "retrieval", "sql", "rag", "agent"]
+    suites: list[Literal["policy", "retrieval", "sql", "rag", "agent"]] = Field(
+        default=["policy", "retrieval", "sql", "rag", "agent"], max_length=5)
 
 
 def _pct(values: list[int], p: float):
@@ -102,7 +104,7 @@ def trace(run_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.AUDIT_VIEW)
 
 @router.get("/admin/evals")
 def list_evals(db: DB, t: TenantContext = require(Perm.AI_CONFIGURE)):
-    rows = db.scalars(select(EvalRun).order_by(EvalRun.created_at.desc()).limit(50)).all()
+    rows = db.scalars(select(EvalRun).where(EvalRun.org_id == t.org_id).order_by(EvalRun.created_at.desc()).limit(50)).all()
     return [{"id": str(e.id), "suite": e.suite, "dataset_version": e.dataset_version, "model": e.model_config_label,
              "summary": e.summary, "created_at": e.created_at.isoformat()} for e in rows]
 
@@ -110,7 +112,7 @@ def list_evals(db: DB, t: TenantContext = require(Perm.AI_CONFIGURE)):
 @router.get("/admin/evals/{eval_id}")
 def get_eval(eval_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.AI_CONFIGURE)):
     e = db.get(EvalRun, eval_id)
-    if not e:
+    if not e or e.org_id != t.org_id:
         from app.api.errors import NotFound
 
         raise NotFound("Not found.")

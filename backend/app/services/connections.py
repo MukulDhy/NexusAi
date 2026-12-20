@@ -29,6 +29,9 @@ def sync_schema(db: Session, conn: Connection) -> SchemaSnapshot:
     except ConnectorError as e:
         conn.health, conn.health_message, conn.last_checked_at = "error", str(e), utcnow()
         raise
+    except Exception:  # noqa: BLE001 - unexpected driver error: never surface raw driver text
+        conn.health, conn.health_message, conn.last_checked_at = "error", "Schema discovery failed.", utcnow()
+        raise ConnectorError("Schema discovery failed.") from None
     conn.last_checked_at = conn.last_synced_at = utcnow()
     fp = schema_fingerprint(schema)
     prev = latest_snapshot(db, conn.id)

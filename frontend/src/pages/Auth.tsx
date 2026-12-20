@@ -5,7 +5,7 @@ import { KindTile } from "../components/ConnectionForm";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Button, ErrorBox, Input, Spinner } from "../components/ui";
-import { api } from "../lib/api";
+import { api, safeNext } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 function AuthShell({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
@@ -218,7 +218,7 @@ export function Login() {
     try {
       await api.post("/v1/auth/login", { email, password });
       await qc.invalidateQueries();
-      nav(sp.get("next") || "/app");
+      nav(safeNext(sp.get("next")) || "/app", { replace: true });
     } catch (e) {
       setErr(e);
     } finally {
@@ -253,7 +253,7 @@ export function Register() {
     try {
       await api.post("/v1/auth/register", { ...form, invitation_token: invitation });
       await qc.invalidateQueries();
-      nav(invitation ? "/app" : "/onboarding");
+      nav(invitation ? "/app" : "/onboarding", { replace: true });
     } catch (e) {
       setErr(e);
     } finally {
@@ -373,7 +373,7 @@ export function AcceptInvite() {
     try {
       await api.post("/v1/invitations/accept", { token });
       await qc.invalidateQueries();
-      nav("/app");
+      nav("/app", { replace: true });
     } catch (e) {
       setErr(e);
     } finally {

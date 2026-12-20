@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Download, Mail, Pencil, RefreshCw, Trash2, X } from "lucide-react";
+import { Download, Mail, Pencil, RefreshCw, Trash2, X } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { CitationPanel, SqlArtifact } from "../components/Answer";
 import { AnswerMarkdown } from "../components/Markdown";
-import { Badge, Button, ErrorBox, Input, Modal, Spinner, StatusBadge, Textarea, errMsg, useToast } from "../components/ui";
+import { BackLink, Badge, Button, ErrorBox, Input, Modal, Spinner, StatusBadge, Textarea, errMsg, useToast } from "../components/ui";
 import { api, download, fmtDate } from "../lib/api";
 
 export default function ReportView() {
@@ -25,9 +25,9 @@ export default function ReportView() {
   const cancel = useMutation({ mutationFn: () => api.post(`/v1/jobs/${r.job_id}/cancel`), onSuccess: () => q.refetch(), onError: (e) => toast(errMsg(e), "error") });
   const del = async () => {
     if (!confirm("Delete this report?")) return;
-    await api.del(`/v1/reports/${id}`).catch((e) => toast(errMsg(e), "error"));
+    try { await api.del(`/v1/reports/${id}`); } catch (e) { toast(errMsg(e), "error"); return; }
     qc.invalidateQueries({ queryKey: ["reports"] });
-    nav("/app/reports");
+    nav("/app/reports", { replace: true });
   };
   const onCite = (cid: string) => {
     if (/Q\d+$/.test(cid)) document.getElementById(`art-${cid}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -39,7 +39,7 @@ export default function ReportView() {
   const name = r.title.replace(/[^a-z0-9]+/gi, "-").slice(0, 60) || "report";
   return (
     <div className="mx-auto max-w-4xl px-8 py-8">
-      <Link to="/app/reports" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700"><ArrowLeft className="h-4 w-4" /> Reports</Link>
+      <BackLink to="/app/reports">Reports</BackLink>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">{r.title}</h1>

@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Code2, Copy, Download, ExternalLink, FileText, Globe,
@@ -79,6 +79,7 @@ export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: s
 function SaveToDashboard({ open, onClose, messageId, sqlId, defaultTitle }: { open: boolean; onClose: () => void; messageId: string; sqlId: string; defaultTitle: string }) {
   const toast = useToast();
   const nav = useNavigate();
+  const qc = useQueryClient();
   const dashes = useQuery<any[]>({ queryKey: ["dashboards"], queryFn: () => api.get("/v1/dashboards") });
   const editable = (dashes.data || []).filter((d) => d.can_edit);
   const [dash, setDash] = useState("");
@@ -93,6 +94,7 @@ function SaveToDashboard({ open, onClose, messageId, sqlId, defaultTitle }: { op
     },
     onSuccess: (id) => {
       toast("Widget added.");
+      qc.invalidateQueries({ queryKey: ["dashboards"] });
       onClose();
       nav(`/app/dashboards/${id}`);
     },
@@ -244,7 +246,7 @@ export function AnswerActions({ msg, isLast, onRegenerate }: { msg: any; isLast:
   const u = msg.payload?.usage;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1 text-slate-400">
-      <button title="Copy" aria-label="Copy answer" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={() => { navigator.clipboard.writeText(msg.content); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}</button>
+      <button title="Copy" aria-label="Copy answer" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={() => { navigator.clipboard.writeText(msg.content).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => toast("Could not copy to the clipboard.", "error")); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}</button>
       <button title="Export as Markdown" aria-label="Export as Markdown" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={() => download(`/v1/messages/${msg.id}/export`, "answer.md").catch((e) => toast(errMsg(e), "error"))}><Download className="h-4 w-4" /></button>
       <button title="Helpful" aria-label="Mark helpful" aria-pressed={fb === 1} className={clsx("rounded p-1 hover:bg-slate-100", fb === 1 ? "text-emerald-600" : "hover:text-slate-600")} onClick={() => send(fb === 1 ? 0 : 1)}><ThumbsUp className="h-4 w-4" /></button>
       <button title="Not helpful" aria-label="Mark not helpful" aria-pressed={fb === -1} className={clsx("rounded p-1 hover:bg-slate-100", fb === -1 ? "text-red-600" : "hover:text-slate-600")} onClick={() => (fb === -1 ? send(0) : setAskWhy(true))}><ThumbsDown className="h-4 w-4" /></button>

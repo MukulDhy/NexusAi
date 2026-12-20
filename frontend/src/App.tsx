@@ -1,8 +1,9 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { Navigate, Route, Routes, useLocation, useSearchParams } from "react-router";
 import Layout from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { useAuth } from "./lib/auth";
+import { safeNext } from "./lib/api";
 import { AcceptInvite, ForgotPassword, Landing, Login, Register, ResetPassword, VerifyEmail } from "./pages/Auth";
 
 const Onboarding = lazy(() => import("./pages/Onboarding"));
@@ -37,8 +38,12 @@ function RequireAuth({ children, needOrg = true }: { children: ReactNode; needOr
 
 function PublicOnly({ children }: { children: ReactNode }) {
   const { me, loading } = useAuth();
+  const [sp] = useSearchParams();
   if (loading) return <Spinner />;
-  if (me) return <Navigate to={me.active_org_id ? "/app" : "/onboarding"} replace />;
+  if (me) {
+    const next = safeNext(sp.get("next"));
+    return <Navigate to={me.active_org_id ? next || "/app" : "/onboarding"} replace />;
+  }
   return <>{children}</>;
 }
 

@@ -55,8 +55,16 @@ def create_document(
 def delete_document(db: Session, doc: Document) -> None:
     # Chunks are deleted in the same transaction: retrieval stops seeing them at commit.
     db.execute(delete(Chunk).where(Chunk.document_id == doc.id))
-    storage.delete(doc.storage_key)
+    was_current, lineage, doc_id, key = doc.is_current, doc.lineage_id, doc.id, doc.storage_key
     db.delete(doc)
+    db.flush()
+    if was_current:
+        # Deleting the current version must not leave the lineage without a searchable version.
+        prev = db.scalar(select(Document).where(Document.lineage_id == lineage, Document.id != doc_id,
+                                                Document.status == "indexed").order_by(Document.version.desc()).limit(1))
+        if prev:
+            prev.is_current = True
+    storage.delete(key)
 
 
 @jobs.handler("ingest_document")

@@ -6,14 +6,14 @@ import { api, fmtDate } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 export default function Approvals() {
-  const { can, me } = useAuth();
+  const { can, me, org } = useAuth();
   const [tab, setTab] = useState("pending");
   const [decide, setDecide] = useState<{ a: any; decision: "approve" | "reject" } | null>(null);
   const [note, setNote] = useState("");
   const qc = useQueryClient();
   const toast = useToast();
   const q = useQuery<any[]>({ queryKey: ["approvals", tab], queryFn: () => api.get(`/v1/approvals${tab === "pending" ? "?status=pending" : ""}`) });
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["approvals"] }); qc.invalidateQueries({ queryKey: ["automations"] }); };
+  const refresh = () => { for (const k of ["approvals", "automations", "reports"]) qc.invalidateQueries({ queryKey: [k] }); };
   const m = useMutation({
     mutationFn: () => api.post(`/v1/approvals/${decide!.a.id}`, { decision: decide!.decision, note }),
     onSuccess: (a) => { toast(a.status === "approved" ? (a.executed_at ? "Approved and executed." : "Approved.") : "Rejected."); setDecide(null); setNote(""); refresh(); },
@@ -38,9 +38,9 @@ export default function Approvals() {
               {a.status === "pending" && (
                 <div className="flex gap-2">
                   {a.requested_by === me?.user.email && <Button size="sm" variant="secondary" onClick={() => cancel.mutate(a.id)}>Cancel request</Button>}
-                  {can("approvals.decide") && <>
-                    <Button size="sm" variant="secondary" onClick={() => setDecide({ a, decision: "reject" })}>Reject</Button>
-                    <Button size="sm" onClick={() => setDecide({ a, decision: "approve" })}>Approve</Button>
+                  {can("approvals.decide") && (a.requested_by !== me?.user.email || org?.role === "owner") && <>
+                    <Button size="sm" variant="secondary" onClick={() => { setNote(""); setDecide({ a, decision: "reject" }); }}>Reject</Button>
+                    <Button size="sm" onClick={() => { setNote(""); setDecide({ a, decision: "approve" }); }}>Approve</Button>
                   </>}
                 </div>
               )}

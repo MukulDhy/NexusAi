@@ -61,6 +61,11 @@ def export(db: DB, t: TenantContext = require(Perm.AUDIT_VIEW), action: str | No
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["id", "created_at", "action", "actor_email", "resource_type", "resource_id", "outcome", "ip", "request_id", "hash"])
+    def safe(v):  # neutralise spreadsheet formula injection from user-controlled text
+        v = "" if v is None else str(v)
+        return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
     for e in rows:
-        w.writerow([e.id, e.created_at.isoformat(), e.action, e.actor_email, e.resource_type, e.resource_id, e.outcome, e.ip, e.request_id, e.hash])
+        w.writerow([e.id, e.created_at.isoformat(), safe(e.action), safe(e.actor_email), safe(e.resource_type),
+                    safe(e.resource_id), safe(e.outcome), safe(e.ip), safe(e.request_id), e.hash])
     return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="audit-log.csv"'})

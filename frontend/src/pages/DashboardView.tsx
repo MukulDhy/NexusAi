@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Download, Maximize2, Minimize2, MoreHorizontal, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { ChartView, CHART_TYPES } from "../components/Chart";
-import { Badge, Button, EmptyState, ErrorBox, Input, Modal, Select, Spinner, Tabs, Textarea, errMsg, useToast } from "../components/ui";
+import { BackLink, Badge, Button, EmptyState, ErrorBox, Input, Modal, Select, Spinner, Tabs, Textarea, errMsg, useToast } from "../components/ui";
 import { api, download, fmtDate } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -48,16 +48,22 @@ export default function DashboardView() {
   const [gen, setGen] = useState(false);
   const [editW, setEditW] = useState<any>(null);
   const [range, setRange] = useState({ start: "", end: "" });
+  const serverLayout = (): L[] => compact((d?.widgets || []).map((w: any) => ({ id: w.id, x: w.layout?.x ?? 0, y: w.layout?.y ?? 0, w: w.layout?.w ?? 6, h: w.layout?.h ?? 4 })));
+  // Re-sync from the server, but never clobber an in-progress layout edit on a background refetch.
   useEffect(() => {
-    if (!d) return;
-    setLayout(compact(d.widgets.map((w: any) => ({ id: w.id, x: w.layout?.x ?? 0, y: w.layout?.y ?? 0, w: w.layout?.w ?? 6, h: w.layout?.h ?? 4 }))));
-    setRange({ start: d.date_range?.start || "", end: d.date_range?.end || "" });
-  }, [d]);
+    if (d && !editLayout) setLayout(serverLayout());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d, editLayout]);
+  useEffect(() => {
+    setRange({ start: d?.date_range?.start || "", end: d?.date_range?.end || "" });
+  }, [d?.date_range?.start, d?.date_range?.end]);
+  const dl = (url: string, name: string) => download(url, name).catch((e) => toast(errMsg(e), "error"));
   const set = (data: any) => qc.setQueryData(["dashboard", id], data);
   const refresh = useMutation({ mutationFn: () => api.post(`/v1/dashboards/${id}/refresh`), onSuccess: (x) => { set(x); toast("Dashboard refreshed."); }, onError: (e) => toast(errMsg(e), "error") });
   const patch = useMutation({ mutationFn: (body: any) => api.patch(`/v1/dashboards/${id}`, body), onSuccess: (x) => { set(x); qc.invalidateQueries({ queryKey: ["dashboards"] }); }, onError: (e) => toast(errMsg(e), "error") });
   const applyRange = async () => {
-    await patch.mutateAsync({ date_range: { start: range.start || null, end: range.end || null } });
+    if (range.start && range.end && range.start > range.end) { toast("Start date must be before the end date.", "error"); return; }
+    try { await patch.mutateAsync({ date_range: { start: range.start || null, end: range.end || null } }); } catch { return; }
     refresh.mutate();
   };
   const move = (wid: string, dx: number, dy: number, dw: number, dh: number) => {
@@ -79,20 +85,21 @@ export default function DashboardView() {
     });
   };
   const saveLayout = async () => {
-    await patch.mutateAsync({ layout });
+    try { await patch.mutateAsync({ layout }); } catch { return; }
     setEditLayout(false);
     toast("Layout saved.");
   };
   const removeWidget = async (wid: string) => {
     if (!confirm("Remove this widget?")) return;
     await api.del(`/v1/dashboards/${id}/widgets/${wid}`).catch((e) => toast(errMsg(e), "error"));
+    qc.invalidateQueries({ queryKey: ["dashboards"] });
     q.refetch();
   };
   const del = async () => {
     if (!confirm(`Delete dashboard "${d.name}"?`)) return;
-    await api.del(`/v1/dashboards/${id}`);
+    try { await api.del(`/v1/dashboards/${id}`); } catch (e) { toast(errMsg(e), "error"); return; }
     qc.invalidateQueries({ queryKey: ["dashboards"] });
-    nav("/app/dashboards");
+    nav("/app/dashboards", { replace: true });
   };
 
   if (q.isLoading) return <Spinner />;
@@ -101,7 +108,7 @@ export default function DashboardView() {
   const rows = Math.max(4, ...layout.map((l) => l.y + l.h));
   return (
     <div className="px-8 py-6">
-      <Link to="/app/dashboards" className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700"><ArrowLeft className="h-4 w-4" /> Dashboards</Link>
+      <BackLink to="/app/dashboards">Dashboards</BackLink>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-semibold text-slate-900">{d.name} <Badge color={d.visibility === "org" ? "blue" : "gray"}>{d.visibility === "org" ? "shared" : "private"}</Badge></h1>
@@ -110,17 +117,17 @@ export default function DashboardView() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs">
             <span className="text-slate-500">Date range</span>
-            <input aria-label="Start date" type="date" value={range.start} onChange={(e) => setRange({ ...range, start: e.target.value })} className="rounded px-1" />
+            <input aria-label="Start date" type="date" disabled={!d.can_edit} value={range.start} onChange={(e) => setRange({ ...range, start: e.target.value })} className="rounded px-1" />
             <span>–</span>
-            <input aria-label="End date" type="date" value={range.end} onChange={(e) => setRange({ ...range, end: e.target.value })} className="rounded px-1" />
+            <input aria-label="End date" type="date" disabled={!d.can_edit} value={range.end} onChange={(e) => setRange({ ...range, end: e.target.value })} className="rounded px-1" />
             {d.can_edit && <button className="ml-1 font-medium text-brand-600" onClick={applyRange}>Apply</button>}
           </div>
           <Button variant="secondary" size="sm" onClick={() => refresh.mutate()} loading={refresh.isPending}><RefreshCw className="h-3.5 w-3.5" /> Refresh</Button>
-          <Button variant="secondary" size="sm" onClick={() => download(`/v1/dashboards/${id}/export?format=csv`, `${d.name}.csv`)}><Download className="h-3.5 w-3.5" /> CSV</Button>
-          <Button variant="secondary" size="sm" onClick={() => download(`/v1/dashboards/${id}/export?format=json`, `${d.name}.json`)}><Download className="h-3.5 w-3.5" /> JSON</Button>
+          <Button variant="secondary" size="sm" onClick={() => dl(`/v1/dashboards/${id}/export?format=csv`, `${d.name}.csv`)}><Download className="h-3.5 w-3.5" /> CSV</Button>
+          <Button variant="secondary" size="sm" onClick={() => dl(`/v1/dashboards/${id}/export?format=json`, `${d.name}.json`)}><Download className="h-3.5 w-3.5" /> JSON</Button>
           {d.can_edit && <>
             <Button variant="secondary" size="sm" onClick={() => patch.mutate({ visibility: d.visibility === "org" ? "private" : "org" })}>{d.visibility === "org" ? "Make private" : "Share with workspace"}</Button>
-            {editLayout ? <Button size="sm" onClick={saveLayout} loading={patch.isPending}>Save layout</Button> : <Button variant="secondary" size="sm" onClick={() => setEditLayout(true)}>Edit layout</Button>}
+            {editLayout ? <><Button variant="secondary" size="sm" onClick={() => { setEditLayout(false); setLayout(serverLayout()); }}>Cancel</Button><Button size="sm" onClick={saveLayout} loading={patch.isPending}>Save layout</Button></> : <Button variant="secondary" size="sm" onClick={() => setEditLayout(true)}>Edit layout</Button>}
             {can("chat.use") && <Button variant="secondary" size="sm" onClick={() => setGen(true)}><Sparkles className="h-3.5 w-3.5" /> Generate</Button>}
             <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-3.5 w-3.5" /> Add widget</Button>
             <Button variant="ghost" size="sm" onClick={del} aria-label="Delete dashboard"><Trash2 className="h-3.5 w-3.5" /></Button>
@@ -165,8 +172,8 @@ export default function DashboardView() {
           })}
         </div>
       )}
-      {adding && <AddWidget dashId={id!} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); q.refetch(); }} />}
-      {gen && <GenerateModal dashId={id!} onClose={() => setGen(false)} onDone={() => { setGen(false); q.refetch(); }} />}
+      {adding && <AddWidget dashId={id!} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); qc.invalidateQueries({ queryKey: ["dashboards"] }); q.refetch(); }} />}
+      {gen && <GenerateModal dashId={id!} onClose={() => setGen(false)} onDone={() => { setGen(false); qc.invalidateQueries({ queryKey: ["dashboards"] }); q.refetch(); }} />}
       {editW && <WidgetSettings dashId={id!} w={editW} onClose={() => setEditW(null)} onSaved={() => { setEditW(null); q.refetch(); }} />}
     </div>
   );

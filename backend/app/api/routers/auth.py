@@ -6,8 +6,9 @@ from datetime import timedelta
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import DB, Auth, client_ip
+from app.api.deps import DB, Auth, auth_rate_limit, client_ip
 from app.api.errors import AppError, Conflict, Unauthorized
 from app.config import get_settings
 from app.models import AuthToken, Membership, Organization, User, UserSession, utcnow
@@ -84,10 +85,13 @@ def start_session(db, response: Response, request: Request, user: User) -> UserS
     s = get_settings()
     token = new_token()
     org_id = user.last_org_id
-    if org_id and not db.scalar(select(Membership.id).where(Membership.org_id == org_id, Membership.user_id == user.id)):
+    live = (Membership.user_id == user.id, Organization.deleted_at.is_(None))
+    if org_id and not db.scalar(select(Membership.id).join(Organization, Organization.id == Membership.org_id)
+                                .where(Membership.org_id == org_id, *live)):
         org_id = None
     if not org_id:
-        org_id = db.scalar(select(Membership.org_id).where(Membership.user_id == user.id).order_by(Membership.created_at).limit(1))
+        org_id = db.scalar(select(Membership.org_id).join(Organization, Organization.id == Membership.org_id)
+                           .where(*live).order_by(Membership.created_at).limit(1))
     sess = UserSession(user_id=user.id, token_hash=hash_token(token), active_org_id=org_id,
                        user_agent=(request.headers.get("user-agent") or "")[:300], ip=client_ip(request),
                        expires_at=utcnow() + timedelta(hours=s.session_ttl_hours))
@@ -99,6 +103,7 @@ def start_session(db, response: Response, request: Request, user: User) -> UserS
 
 @router.post("/register", status_code=201)
 def register(body: RegisterIn, request: Request, response: Response, db: DB):
+    auth_rate_limit(request, "register")
     email = body.email.lower()
     problems = password_problems(body.password, email)
     if problems:
@@ -107,7 +112,11 @@ def register(body: RegisterIn, request: Request, response: Response, db: DB):
         raise Conflict("An account with this email already exists. Sign in or reset your password.")
     user = User(email=email, full_name=body.full_name, password_hash=hash_password(body.password))
     db.add(user)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:  # concurrent registration with the same email
+        db.rollback()
+        raise Conflict("An account with this email already exists. Sign in or reset your password.") from None
     _send_verification(db, user)
     audit(db, "auth.register", actor_id=user.id, actor_email=email, ip=client_ip(request), resource_type="user", resource_id=user.id)
     if body.invitation_token:
@@ -120,12 +129,14 @@ def register(body: RegisterIn, request: Request, response: Response, db: DB):
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response, db: DB):
+    auth_rate_limit(request, "login")
     email = body.email.lower()
     user = db.scalar(select(User).where(User.email == email))
     now = utcnow()
     if user and user.locked_until and user.locked_until > now:
         audit(db, "auth.login", actor_id=user.id, actor_email=email, ip=client_ip(request), outcome="denied",
               details={"reason": "locked"})
+        db.commit()
         raise AppError("Too many failed attempts. Try again in a few minutes or reset your password.",
                        code="account_locked", status=429)
     ok = verify_password(user.password_hash if user else DUMMY_HASH, body.password)
@@ -213,6 +224,7 @@ def confirm_verification(body: TokenIn, db: DB, request: Request):
 
 @router.post("/password/forgot")
 def forgot_password(body: EmailIn, db: DB, request: Request):
+    auth_rate_limit(request, "forgot")
     user = db.scalar(select(User).where(User.email == body.email.lower()))
     if user:
         token = _issue_token(db, user, "reset", 1)
@@ -227,6 +239,7 @@ def forgot_password(body: EmailIn, db: DB, request: Request):
 
 @router.post("/password/reset")
 def reset_password(body: ResetIn, db: DB, request: Request):
+    auth_rate_limit(request, "reset")
     t = db.scalar(select(AuthToken).where(AuthToken.token_hash == hash_token(body.token), AuthToken.purpose == "reset"))
     if not t or t.used_at or t.expires_at < utcnow():
         raise AppError("This reset link is invalid or has expired.", code="invalid_token", status=400)

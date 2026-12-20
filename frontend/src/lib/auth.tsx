@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 
 export type Org = { id: string; name: string; slug: string; role: string; plan: string };
@@ -29,6 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryFn: () => api.get<OrgDetail>("/v1/org"),
     enabled: !!meQ.data?.active_org_id,
     staleTime: 60_000,
+    placeholderData: keepPreviousData, // avoid unmounting the whole app shell while switching workspaces
   });
   const value: Ctx = {
     me: meQ.data ?? undefined,

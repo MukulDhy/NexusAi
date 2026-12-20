@@ -2,14 +2,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { Bot, Database, FileText, Globe, Pencil, Plus, Search, Send, SlidersHorizontal, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { AnswerActions, AnswerBody, Steps, type Step } from "../components/Answer";
 import { AnswerMarkdown } from "../components/Markdown";
 import { Button, ErrorBox, Modal, Spinner, errMsg, useToast } from "../components/ui";
 import { api, streamPost, type StreamEvent } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-type Live = { runId?: string; steps: Step[]; text: string; artifacts: any[]; question: string; error?: string };
+type Live = { convId: string; runId?: string; steps: Step[]; text: string; artifacts: any[]; question: string; error?: string };
 
 function SourcePicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { org } = useAuth();
@@ -95,7 +95,7 @@ function ConversationList({ activeId }: { activeId?: string }) {
         ))}
         {list.data?.length === 0 && <div className="px-2 py-4 text-center text-xs text-slate-400">{q ? "No matches." : "No conversations yet."}</div>}
       </div>
-      <Modal open={!!rename} onClose={() => setRename(null)} title="Rename conversation" footer={<><Button variant="secondary" onClick={() => setRename(null)}>Cancel</Button><Button onClick={saveRename}>Save</Button></>}>
+      <Modal open={!!rename} onClose={() => setRename(null)} title="Rename conversation" footer={<><Button variant="secondary" onClick={() => setRename(null)}>Cancel</Button><Button onClick={saveRename} disabled={!rename?.title?.trim()}>Save</Button></>}>
         <input className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={rename?.title || ""} onChange={(e) => setRename({ ...rename, title: e.target.value })} />
       </Modal>
     </div>
@@ -120,14 +120,20 @@ export default function Chat() {
   const messages: any[] = conv.data?.messages || [];
   const sources: string[] = id ? conv.data?.source_ids || [] : draftSources;
 
+  useEffect(() => () => abortRef.current?.abort(), []);
+  // Switching conversations must not carry over an open edit box.
+  useEffect(() => { setEditing(null); }, [id]);
+  // Only show the in-flight answer inside the conversation it belongs to.
+  const liveHere = live && live.convId === id ? live : null;
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, live?.text, live?.steps.length]);
+  }, [messages.length, liveHere?.text, liveHere?.steps.length]);
 
   const runStream = async (convId: string, url: string, body: unknown, question: string) => {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    setLive({ steps: [], text: "", artifacts: [], question });
+    setLive({ convId, steps: [], text: "", artifacts: [], question });
     try {
       await streamPost(url, body, (e: StreamEvent) => {
         setLive((prev) => {
@@ -160,6 +166,7 @@ export default function Chat() {
     if (!q || live) return;
     setInput("");
     let convId = id;
+    const hadConv = !!convId;
     try {
       if (!convId) {
         const c = await api.post("/v1/conversations", { source_ids: srcOverride ?? draftSources });
@@ -170,6 +177,7 @@ export default function Chat() {
       qc.setQueryData(["conversation", convId], (old: any) => old && { ...old, messages: [...old.messages, { id: `tmp-${Date.now()}`, role: "user", content: q, payload: {} }] });
       await runStream(convId!, `/v1/conversations/${convId}/messages`, { content: q }, q);
     } catch (e) {
+      if (!hadConv && !convId) setInput(q);
       toast(errMsg(e), "error");
     }
   };
@@ -178,7 +186,6 @@ export default function Chat() {
     const st = (loc.state as any) || {};
     if (st.ask && !id && !autoAsked.current) {
       autoAsked.current = true;
-      window.history.replaceState({}, "");
       if (st.sources) setDraftSources(st.sources);
       send(st.ask, st.sources);
     }
@@ -236,12 +243,12 @@ export default function Chat() {
           <div className="mx-auto max-w-3xl px-6 py-6">
             {id && conv.isLoading && <Spinner />}
             {conv.error && <ErrorBox error={conv.error} />}
-            {!id && !live && (
+            {!id && !liveHere && (
               <div className="py-16 text-center">
                 <Bot className="mx-auto h-10 w-10 text-brand-500" />
                 <h1 className="mt-3 text-xl font-semibold text-slate-900">What would you like to know?</h1>
                 <p className="mt-1 text-sm text-slate-500">NexusAI plans the investigation, queries your data read-only, searches your documents, and cites every source.</p>
-                {!org?.ai_enabled && <p className="mx-auto mt-4 max-w-md rounded-lg bg-amber-50 p-3 text-xs text-amber-900">No AI model is set up for you yet. <a className="font-medium underline" href="/app/settings?tab=ai-keys">Add your API key</a> (Claude, OpenAI, Gemini, OpenRouter or Ollama) to get answers. Until then you can still search documents and run SQL from the schema explorer.</p>}
+                {!org?.ai_enabled && <p className="mx-auto mt-4 max-w-md rounded-lg bg-amber-50 p-3 text-xs text-amber-900">No AI model is set up for you yet. <Link className="font-medium underline" to="/app/settings?tab=ai-keys">Add your API key</Link> (Claude, OpenAI, Gemini, OpenRouter or Ollama) to get answers. Until then you can still search documents and run SQL from the schema explorer.</p>}
               </div>
             )}
             {messages.map((m) =>
@@ -268,14 +275,14 @@ export default function Chat() {
                 </div>
               ),
             )}
-            {live && live.question && !messages.some((m) => m.role === "user" && m.content === live.question) && (
-              <div className="mb-5 flex justify-end"><div className="max-w-xl rounded-2xl rounded-br-md bg-brand-500 px-4 py-2.5 text-sm whitespace-pre-wrap text-white">{live.question}</div></div>
+            {liveHere && liveHere.question && !messages.some((m) => m.role === "user" && m.content === liveHere.question) && (
+              <div className="mb-5 flex justify-end"><div className="max-w-xl rounded-2xl rounded-br-md bg-brand-500 px-4 py-2.5 text-sm whitespace-pre-wrap text-white">{liveHere.question}</div></div>
             )}
-            {live && (
+            {liveHere && (
               <div className="mb-7">
-                <Steps steps={live.steps} live />
-                {live.text ? <AnswerMarkdown text={live.text} /> : <div className="typing flex gap-1 py-2 text-2xl leading-none text-slate-400"><span>•</span><span>•</span><span>•</span></div>}
-                {live.artifacts.filter((a) => a.kind === "sql").map((a) => (
+                <Steps steps={liveHere.steps} live />
+                {liveHere.text ? <AnswerMarkdown text={liveHere.text} /> : <div className="typing flex gap-1 py-2 text-2xl leading-none text-slate-400"><span>•</span><span>•</span><span>•</span></div>}
+                {liveHere.artifacts.filter((a) => a.kind === "sql").map((a) => (
                   <div key={a.data.id} className="mt-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
                     <b className="text-brand-700">[{a.data.id}]</b> {a.data.question} — {a.data.status === "ok" ? `${a.data.row_count} rows` : a.data.error || a.data.status}
                   </div>
