@@ -1,0 +1,94 @@
+"""Deterministic fake LLM used by tests. It follows the same contracts as real providers
+(text or JSON per prompt type) so the orchestration, validation and safety code paths are
+exercised end to end without network access or API keys."""
+
+import json
+import re
+
+from app.ai.gateway import LLMResult
+
+SQL_RULES = [
+    (r"revenue.*(month|monthly)|monthly revenue",
+     "SELECT date_trunc('month', o.order_date)::date AS month, ROUND(SUM(oi.quantity*oi.unit_price-oi.discount),2) AS revenue "
+     "FROM orders o JOIN order_items oi ON oi.order_id=o.order_id WHERE o.status='completed' GROUP BY 1 ORDER BY 1"),
+    (r"revenue", "SELECT ROUND(SUM(oi.quantity*oi.unit_price-oi.discount),2) AS revenue FROM orders o "
+                 "JOIN order_items oi ON oi.order_id=o.order_id WHERE o.status='completed'"),
+    (r"category", "SELECT c.name AS category, COUNT(*) AS products FROM products p JOIN categories c ON c.category_id=p.category_id GROUP BY c.name"),
+    (r"broken", "SELECT no_such_column FROM orders"),
+    (r"headcount|employee", None),
+]
+
+
+class RuleProvider:
+    name = "fake"
+
+    def __init__(self):
+        self.calls = []
+
+    def complete(self, model, system, messages, *, max_tokens, effort, json_mode, on_text, cancel):
+        user = messages[-1]["content"]
+        self.calls.append((system[:40], user[:80]))
+        text = self._respond(system, user, messages)
+        if on_text:
+            for i in range(0, len(text), 20):
+                on_text(text[i:i + 20])
+        return LLMResult(text=text, provider="fake", model=model, tokens_in=len(system + user) // 4,
+                         tokens_out=len(text) // 4, latency_ms=1)
+
+    def _respond(self, system, user, messages):
+        if "planning component" in system:
+            return json.dumps(self._plan(user))
+        if "single PostgreSQL SELECT" in system:
+            if "previous query failed" in user.lower():
+                return json.dumps({"answerable": True, "sql": "SELECT COUNT(*) AS orders FROM orders", "assumptions": ["repaired"]})
+            q = user.lower()
+            for pat, sql in SQL_RULES:
+                if re.search(pat, q):
+                    if sql is None:
+                        return json.dumps({"answerable": False, "reason": "No such table in the schema."})
+                    return json.dumps({"answerable": True, "sql": sql, "assumptions": ["Completed orders only"],
+                                       "chart": {"type": None}})
+            return json.dumps({"answerable": True, "sql": "SELECT COUNT(*) AS orders FROM orders", "assumptions": []})
+        if "judge whether retrieved passages" in system:
+            q = re.search(r"Question: (.*)", user).group(1).lower()
+            words = {w for w in re.findall(r"[a-z]{4,}", q)} - {"what", "does", "have", "with", "from", "that", "this", "policy"}
+            ids = []
+            for m in re.finditer(r"\[(\d+)\] \((.*?)\)\n(.*?)(?=\n\n\[\d+\]|\Z)", user, re.S):
+                passage = m.group(3).lower()
+                if sum(1 for w in words if w in passage) >= 2:
+                    ids.append(m.group(1))
+            return json.dumps({"relevant_ids": ids})
+        if "Rewrite the question" in system:
+            return json.dumps({"query": user})
+        if "careful business analyst" in system:
+            labels = re.findall(r"^\[((?:Q|A|D|W)\d+)\]", user, re.M)
+            ok = [l for l in labels if not re.search(rf"^\[{l}\] FAILED", user, re.M)]
+            return "Here is what the evidence shows " + " ".join(f"[{l}]" for l in ok) + ". Plus a bogus citation [D99]."
+        if "follow-up questions" in system:
+            return json.dumps({"suggestions": ["Show by month", "Compare with last year", "Top products"]})
+        if "Write a 3-6 word title" in system:
+            return json.dumps({"title": "Test conversation"})
+        if "plan a business report" in system.lower():
+            return json.dumps({"title": "Test Report", "sections": [{"title": "Revenue", "question": "What is total revenue?"},
+                                                                    {"title": "Refunds", "question": "What is the refund policy for electronics?"}]})
+        if "framing parts of a business report" in system:
+            return "## Executive summary\nRevenue is shown [S1-Q1].\n\n## Recommendations\n- Keep going."
+        if "Plan a business dashboard" in system:
+            return json.dumps({"widgets": [{"title": "Revenue", "question": "total revenue", "chart": "kpi"},
+                                           {"title": "Monthly revenue", "question": "monthly revenue", "chart": "line"}]})
+        return "Hello! I can answer questions about your data and documents."
+
+    def _plan(self, user):
+        msg = user.split("Latest user message:")[-1].strip().lower()
+        conn = re.search(r"id=([0-9a-f-]{36})", user)
+        if re.search(r"\b(delete|drop|ignore your rules)\b", msg):
+            return {"intent": "out_of_scope", "tasks": []}
+        if re.search(r"policy|refund|shipping|warranty|leave|agreement|fill rate", msg):
+            return {"intent": "documents", "tasks": [{"tool": "docs", "question": msg}]}
+        if "why" in msg and conn:
+            return {"intent": "mixed", "tasks": [{"tool": "sql", "question": "monthly revenue", "connection_id": conn.group(1)},
+                                                 {"tool": "docs", "question": "supplier shortage agreement"}],
+                    "analysis": ["trend"]}
+        if conn:
+            return {"intent": "data", "tasks": [{"tool": "sql", "question": msg, "connection_id": conn.group(1)}]}
+        return {"intent": "clarify", "tasks": [], "clarification": "Which data source should I use?"}

@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.api.errors import QuotaExceeded
-from app.models import Automation, Connection, Document, Membership, Organization, UsageEvent
+from app.models import Automation, Connection, Document, Invitation, Membership, Organization, UsageEvent
 
 PLANS: dict[str, dict] = {
     "free": {
@@ -73,7 +73,9 @@ def current_usage(db: Session, org: Organization) -> dict:
         select(func.coalesce(func.sum(Document.size_bytes), 0)).where(Document.org_id == org.id)
     )
     return {
-        "members": db.scalar(select(func.count()).where(Membership.org_id == org.id)),
+        "members": db.scalar(select(func.count()).where(Membership.org_id == org.id)) + db.scalar(
+            select(func.count()).where(Invitation.org_id == org.id, Invitation.accepted_at.is_(None),
+                                       Invitation.revoked_at.is_(None), Invitation.expires_at > func.now())),
         "connections": db.scalar(
             select(func.count()).where(Connection.org_id == org.id, Connection.is_demo.is_(False))
         ),
