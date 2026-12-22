@@ -88,7 +88,7 @@ export function ConnectionForm({ initial, existingId, onDone, onCancel, cancelLa
 
   const testM = useMutation({
     mutationFn: () => api.post("/v1/connections/test", { kind: kind.kind, config: configBody(kind, cfg) }),
-    onSuccess: setTest, onError: (e) => setTest({ ok: false, error: errMsg(e) }),
+    onSuccess: setTest, onError: (e: any) => setTest({ ok: false, error: e.details?.length ? e.details.map((d: any) => `${d.field}: ${d.issue}`).join("; ") : errMsg(e) }),
   });
   const discover = useMutation({
     // Editing a saved source without retyping its password: list schemas with the stored credentials.
@@ -187,7 +187,7 @@ export function ConnectionForm({ initial, existingId, onDone, onCancel, cancelLa
       <Textarea label="Description (helps the AI choose this source)" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Orders, customers and payments for the online store" />
       <div className="grid grid-cols-3 gap-3">
         <div className="col-span-2"><Input label={cfg.srv ? "Cluster host (SRV)" : "Host"} required value={cfg.host} onChange={(e) => set("host", e.target.value)} placeholder={cfg.srv ? "cluster0.abcde.mongodb.net" : "db.internal.example.com"} /></div>
-        <Input label="Port" type="number" disabled={cfg.srv} value={cfg.port} onChange={(e) => set("port", Number(e.target.value))} />
+        <Input label="Port" type="number" min={1} max={65535} disabled={cfg.srv} value={cfg.port} onChange={(e) => set("port", Number(e.target.value))} />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Input label={kind.kind === "mongodb" ? "Default database" : "Database"} required={kind.kind !== "mongodb"} value={cfg.database} onChange={(e) => set("database", e.target.value)} />

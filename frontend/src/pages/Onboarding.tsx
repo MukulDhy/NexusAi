@@ -72,7 +72,7 @@ function WorkspaceStep({ demo, setDemo, onNext }: { demo: boolean; setDemo: (v: 
       <p className="mt-1 text-sm text-slate-500">A workspace holds your team, databases, policies and insights. Nothing is ever shared across workspaces.</p>
       <div className="mt-6 max-w-md space-y-4">
         <ErrorBox error={err} />
-        <Input label="Workspace name" required minLength={2} autoFocus placeholder="Acme Analytics" value={name} onChange={(e) => setName(e.target.value)} />
+        <Input label="Workspace name" required minLength={2} maxLength={120} autoFocus placeholder="Acme Analytics" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
       <div className="mt-6 grid gap-3 sm:grid-cols-2">
         {[
