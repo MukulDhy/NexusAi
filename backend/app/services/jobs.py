@@ -24,6 +24,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.api.errors import is_db_unreachable
 from app.db import session_scope
 from app.models import Job, PlatformSetting, utcnow
 from app.observability import current_request_id, set_request_id
@@ -224,15 +225,23 @@ class Worker:
         import app.services.handlers  # noqa: F401  (register handlers)
 
         log.info("worker %s started", WORKER_ID)
+        down_wait = 0.0  # grows while the database is unreachable
         while not self._stop.is_set():
             try:
                 if time.monotonic() - self._last_periodic > 10:
                     self._last_periodic = time.monotonic()
                     self.periodic()
                 worked = run_one()
-            except Exception:  # noqa: BLE001
-                log.exception("worker loop error")
+                down_wait = 0.0
+            except Exception as e:  # noqa: BLE001
                 worked = False
+                if is_db_unreachable(e):
+                    if not down_wait:
+                        log.warning("database unreachable; the worker will keep retrying")
+                    down_wait = min(max(down_wait * 2, 1.0), 30.0)
+                    self._stop.wait(down_wait)
+                    continue
+                log.exception("worker loop error")
             if not worked:
                 self._stop.wait(self.poll_s)
 

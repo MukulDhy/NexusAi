@@ -16,7 +16,7 @@ start.bat          :: API on :8000, web app on :5173
 setup.bat docker   :: or run the whole stack in Docker
 ```
 
-Without Docker, `setup.bat` offers to install a private PostgreSQL + pgvector in `%USERPROFILE%\nexus-pg`. To use your own server instead, set `NEXUS_DATABASE_URL` in `.env`.
+No database setup is needed. In development, if the configured database (`NEXUS_DATABASE_URL`) can't be reached at startup, the API runs a private PostgreSQL + pgvector with its data in `backend/storage/localdb`, creates the schema and adds the demo data. It listens only on 127.0.0.1:55433 with **no password**, so any program on your machine can connect. Data saved there is not copied to your configured database. Turn it off with `NEXUS_AUTO_LOCAL_DB=false`.
 
 Manual steps:
 

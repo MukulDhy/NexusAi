@@ -13,7 +13,7 @@ start.bat          :: API on :8000, web app on :5173
 setup.bat deps     :: packages only
 setup.bat docker   :: whole stack in Docker on :8080
 ```
-The database is chosen in this order: `NEXUS_DATABASE_URL` in `.env`, a server already on port 55432, Docker, then a private PostgreSQL + pgvector installed in `%USERPROFILE%\nexus-pg` (it asks first). `scripts\db.bat stop` stops it. With your own server, it needs the pgvector extension, and the demo data also needs the `NEXUS_DEMO_DATABASE_*` settings.
+No database setup is needed. If `NEXUS_DATABASE_URL` (default: port 55432) can't be reached at startup, the API runs a private PostgreSQL + pgvector with its data in `backend/storage/localdb`, on 127.0.0.1:55433 with no password, and creates the schema and demo data. Development only; `NEXUS_AUTO_LOCAL_DB=false` turns it off. Stop it with `uv run python -m app.localdb stop` in `backend/`. With your own server, it needs the pgvector extension, and the demo data also needs the `NEXUS_DEMO_DATABASE_*` settings.
 
 ## Option A: local development
 ```bash

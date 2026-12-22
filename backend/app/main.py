@@ -25,6 +25,10 @@ async def lifespan(_: FastAPI):
     settings = get_settings()
     if settings.env != "test":
         configure_logging(buffer_size=settings.log_buffer_size)
+    if settings.env == "development":
+        from app.localdb import prepare_database
+
+        prepare_database()
     worker = None
     if settings.run_worker_in_process and settings.env != "test":
         from app.services.jobs import start_background_worker

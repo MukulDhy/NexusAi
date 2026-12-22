@@ -9,10 +9,20 @@ import logging
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 
 from app.observability import current_request_id
 
 log = logging.getLogger("nexus.errors")
+
+
+def is_db_unreachable(exc: BaseException) -> bool:
+    """True when the database can't be reached, as opposed to a query that failed on it."""
+    if not isinstance(exc, OperationalError):
+        return False
+    state = getattr(exc.orig, "sqlstate", None)
+    # No SQLSTATE means the connection never got as far as the server.
+    return exc.connection_invalidated or state is None or state.startswith(("08", "57P"))
 
 
 class AppError(Exception):
@@ -89,6 +99,14 @@ def install_error_handlers(app: FastAPI) -> None:
         )
         msg = exc.detail if isinstance(exc.detail, str) else "Request failed."
         return JSONResponse(status_code=exc.status_code, content=_body(code, msg, False))
+
+    @app.exception_handler(OperationalError)
+    async def _database(request: Request, exc: OperationalError):
+        if not is_db_unreachable(exc):
+            return await _unhandled(request, exc)
+        log.warning("database unreachable: %s", type(exc.orig).__name__)
+        return JSONResponse(status_code=503, content=_body(
+            "dependency_unavailable", "The database is not reachable. Start it and try again.", True))
 
     @app.exception_handler(Exception)
     async def _unhandled(_: Request, exc: Exception):

@@ -1,6 +1,6 @@
 @echo off
 rem NexusAI one-step setup.
-rem   setup.bat           install everything and prepare the database (no Docker needed)
+rem   setup.bat           install everything and prepare the database (no Docker or database needed)
 rem   setup.bat deps      install backend and frontend packages only
 rem   setup.bat docker    build and run the whole stack in Docker
 setlocal
@@ -39,10 +39,8 @@ popd
 if /i "%MODE%"=="deps" (echo Packages installed. & exit /b 0)
 
 echo [3/3] Database
-call scripts\db.bat start || exit /b 1
 pushd backend
-uv run alembic upgrade head || (popd & exit /b 1)
-uv run python -m app.demo.seed_demo_db --if-missing || (popd & exit /b 1)
+uv run python -m app.localdb || (popd & exit /b 1)
 popd
 echo.
 echo Setup finished. Run start.bat

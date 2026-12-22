@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     env: str = Field(default="development", pattern="^(development|test|production)$")
     database_url: str = "postgresql+psycopg://nexus:nexus_dev_password@localhost:55432/nexus"
 
+    # Development only: run a private local PostgreSQL if database_url is unreachable at startup.
+    auto_local_db: bool = True
+    local_db_port: int = 55433
+
     # 32+ char secret used to derive the key that encrypts data-source credentials at rest
     # and to sign nothing else. MUST be overridden in production.
     secret_key: str = "dev-only-insecure-secret-key-change-me-0123456789"

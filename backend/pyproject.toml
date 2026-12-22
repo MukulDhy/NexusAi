@@ -29,7 +29,11 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "httpx2"]
+dev = [
+    "pytest",
+    "httpx2",
+    "pixeltable-pgserver>=0.7.2",
+]
 
 [tool.uv]
 package = false
