@@ -31,7 +31,8 @@ const AdminConsole = lazy(() => import("./pages/AdminConsole"));
 function RequireAuth({ children, needOrg = true }: { children: ReactNode; needOrg?: boolean }) {
   const { me, loading } = useAuth();
   const loc = useLocation();
-  if (loading) return <Spinner />;
+  // Pages that don't need a workspace (onboarding) must stay mounted while one loads, or they lose their step.
+  if (loading && (needOrg || !me)) return <Spinner />;
   if (!me) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   if (needOrg && !me.active_org_id) return <Navigate to="/onboarding" replace />;
   return <>{children}</>;

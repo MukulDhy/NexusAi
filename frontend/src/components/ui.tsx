@@ -119,6 +119,7 @@ export function ErrorBox({ error }: { error: unknown }) {
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <div>
         {e.message || "Something went wrong."}
+        {e.details?.map((d) => <div key={`${d.field}:${d.issue}`}>{d.field}: {d.issue}</div>)}
         {e.requestId && <div className="mt-0.5 text-xs text-red-600">Reference: {e.requestId}</div>}
       </div>
     </div>

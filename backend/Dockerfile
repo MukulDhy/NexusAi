@@ -1,11 +1,16 @@
 # NexusAI API / worker image
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    UV_NO_CACHE=1 UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1 \
+    PATH=/app/.venv/bin:$PATH
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+# Dependencies come from the lockfile; this layer is rebuilt only when it changes.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev
 
 COPY alembic.ini ./
 COPY alembic ./alembic
