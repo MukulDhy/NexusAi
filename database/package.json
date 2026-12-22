@@ -1,0 +1,13 @@
+{
+  "name": "nexus-sales-db",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "seed": "node test/makedb.js",
+    "seed:reset": "node test/makedb.js --reset",
+    "verify": "node test/makedb.js --verify"
+  },
+  "dependencies": {
+    "mongodb": "^6.10.0"
+  }
+}
