@@ -1,0 +1,39 @@
+[project]
+name = "nexusai-backend"
+version = "0.3.0"
+description = "NexusAI API and worker"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic",
+    "anthropic",
+    "argon2-cffi",
+    "croniter",
+    "cryptography",
+    "fastapi",
+    "httpx",
+    "openpyxl",
+    "pgvector",
+    "psycopg[binary]",
+    "pydantic[email]",
+    "pydantic-settings",
+    "pymongo",
+    "pymssql",
+    "pymysql",
+    "pypdf",
+    "python-docx",
+    "python-multipart",
+    "sqlalchemy",
+    "sqlglot",
+    "tzdata",
+    "uvicorn[standard]",
+]
+
+[dependency-groups]
+dev = ["pytest", "httpx2"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

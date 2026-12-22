@@ -1,10 +1,19 @@
 # 3. Setup
 
 ## Requirements
-- Docker (with Compose)
-- Python 3.12
+- [uv](https://docs.astral.sh/uv/) (it provides Python 3.12)
+- Docker (with Compose), optional
 - Node 22
 - Git
+
+## Quick setup on Windows
+```bat
+setup.bat          :: packages, database, schema, demo data
+start.bat          :: API on :8000, web app on :5173
+setup.bat deps     :: packages only
+setup.bat docker   :: whole stack in Docker on :8080
+```
+The database is chosen in this order: `NEXUS_DATABASE_URL` in `.env`, a server already on port 55432, Docker, then a private PostgreSQL + pgvector installed in `%USERPROFILE%\nexus-pg` (it asks first). `scripts\db.bat stop` stops it. With your own server, it needs the pgvector extension, and the demo data also needs the `NEXUS_DEMO_DATABASE_*` settings.
 
 ## Option A: local development
 ```bash
@@ -12,12 +21,11 @@
 docker compose up -d db
 
 # 2. Backend
-python -m venv .venv
-.venv/Scripts/pip install -r backend/requirements.txt      # macOS/Linux: .venv/bin/pip
 cd backend
-../.venv/Scripts/alembic upgrade head                        # create the schema
-../.venv/Scripts/python -m app.demo.seed_demo_db             # demo data (safe to re-run)
-../.venv/Scripts/uvicorn app.main:app --port 8000            # API + in-process job worker
+uv sync                                                      # creates backend/.venv
+uv run alembic upgrade head                                  # create the schema
+uv run python -m app.demo.seed_demo_db                       # demo data (safe to re-run)
+uv run uvicorn app.main:app --port 8000                      # API + in-process job worker
 
 # 3. Frontend (new terminal)
 cd frontend
@@ -43,7 +51,7 @@ Without a key, search and dashboards still work, but there are no AI answers. Op
 1. Sign in, open the demo workspace, and ask: *"Why did Electronics revenue fall in Q3 2026?"*
 2. Run the tests:
 ```bash
-cd backend && ../.venv/Scripts/python -m pytest tests -q     # needs the db container; 136 passed, 3 skipped
+cd backend && uv run pytest -q                               # needs the db container; 136 passed, 3 skipped
 cd frontend && npm run typecheck && npm run build
 ```
 Tests use a deterministic fake model, so they need no key and no network. The 3 skipped tests are live-connector checks that run only when `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO` point at a real server.

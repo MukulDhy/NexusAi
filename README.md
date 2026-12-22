@@ -6,19 +6,30 @@ It is a modular monolith: a FastAPI backend with an in-process or separate job w
 
 ## Quick start (local development)
 
-Requirements: Docker, Python 3.12, Node 22.
+Requirements: [uv](https://docs.astral.sh/uv/) and Node 22. Docker is optional.
+
+On Windows, one step each:
+
+```bat
+setup.bat          :: packages, database, schema, demo data
+start.bat          :: API on :8000, web app on :5173
+setup.bat docker   :: or run the whole stack in Docker
+```
+
+Without Docker, `setup.bat` offers to install a private PostgreSQL + pgvector in `%USERPROFILE%\nexus-pg`. To use your own server instead, set `NEXUS_DATABASE_URL` in `.env`.
+
+Manual steps:
 
 ```bash
 # 1. Database: PostgreSQL 16 + pgvector on localhost:55432 (app DB, demo DB, test DB)
 docker compose up -d db
 
 # 2. Backend
-python -m venv .venv
-.venv/Scripts/pip install -r backend/requirements.txt     # macOS/Linux: .venv/bin/pip
 cd backend
-../.venv/Scripts/alembic upgrade head                       # create the schema
-../.venv/Scripts/python -m app.demo.seed_demo_db            # synthetic e-commerce data (re-runnable)
-../.venv/Scripts/uvicorn app.main:app --port 8000           # API + in-process job worker
+uv sync                                        # creates backend/.venv from uv.lock
+uv run alembic upgrade head                    # create the schema
+uv run python -m app.demo.seed_demo_db         # synthetic e-commerce data (re-runnable)
+uv run uvicorn app.main:app --port 8000        # API + in-process job worker
 
 # 3. Frontend (new terminal)
 cd frontend
@@ -82,13 +93,23 @@ The demo connection uses a dedicated `nexus_readonly` role with SELECT-only gran
 ## Testing
 
 ```bash
-cd backend && ../.venv/Scripts/python -m pytest tests -q    # 136 passed, 3 skipped; needs the db container
+cd backend && uv run pytest -q                              # 136 passed, 3 skipped; needs the db container
 cd frontend && npm run typecheck && npm run build
 ```
 
 Tests run against the `nexus_test` database with a deterministic fake model. No provider key is needed and no network calls are made. They cover auth, tenancy isolation, SQL safety, multi-database connectors, personal AI keys, ingestion, chat orchestration, approvals, automations, dashboards, reports, billing, audit immutability, feature switches and the monitoring and audit endpoints. The 3 skipped tests are live MySQL, SQL Server and MongoDB checks that need `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO`.
 
 Model-quality evaluations, such as NL→SQL accuracy against gold queries, retrieval recall, cited answers and agent routing, run from **Monitoring → Evaluations** once a model is configured. See [backend/app/evals](backend/app/evals).
+
+## Updating backend packages
+
+Add or remove packages with `uv add` / `uv remove` in `backend/`. To upgrade everything:
+
+```bash
+cd backend
+uv lock --upgrade && uv sync
+uv export --locked --no-hashes --no-dev --no-emit-project -o requirements.txt   # for pip users
+```
 
 ## Deployment notes
 
