@@ -14,6 +14,7 @@ Only used when NEXUS_ENV=development and NEXUS_AUTO_LOCAL_DB is not false.
 import logging
 import subprocess
 import sys
+import time
 
 import psycopg
 from sqlalchemy.engine import make_url
@@ -53,6 +54,11 @@ def _pg_ctl(bin_dir, *args, **kwargs) -> int:
 def _start(bin_dir, port: int) -> None:
     ROOT.mkdir(parents=True, exist_ok=True)
     if not (DATA / "PG_VERSION").exists():
+        if DATA.exists() and any(DATA.iterdir()):
+            # Left by an interrupted setup or delete. initdb refuses it, so keep it aside.
+            aside = DATA.with_name(f"data.broken-{time.strftime('%Y%m%d-%H%M%S')}")
+            DATA.rename(aside)
+            log.warning("the local database folder was incomplete; moved it to %s", aside)
         log.info("creating the local database in %s", DATA)
         subprocess.run([str(bin_dir / "initdb"), "-D", str(DATA), "-U", USER, "--auth=trust",
                         "--encoding=UTF8", "--locale=C"], check=True, stdout=subprocess.DEVNULL)
