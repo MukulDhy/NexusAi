@@ -12,8 +12,7 @@ import { useAuth } from "../lib/auth";
 const STEP_DEFS = [
   { id: "workspace", label: "Workspace", feature: "" },
   { id: "ai", label: "Your AI key", feature: "personal_ai_keys" },
-  { id: "connect", label: "Connect data", feature: "data_connections" },
-  { id: "upload", label: "Upload policies", feature: "documents" },
+  // Chat-only: the "connect" and "upload" steps are left out. Their components are kept below.
   { id: "done", label: "Start asking", feature: "" },
 ];
 const ACCEPT = ".pdf,.docx,.md,.markdown,.txt,.csv,.xlsx";
@@ -69,15 +68,15 @@ function WorkspaceStep({ demo, setDemo, onNext }: { demo: boolean; setDemo: (v: 
   return (
     <form onSubmit={submit}>
       <h1 className="text-2xl font-semibold text-slate-900">Create your workspace</h1>
-      <p className="mt-1 text-sm text-slate-500">A workspace holds your team, databases, policies and insights. Nothing is ever shared across workspaces.</p>
+      <p className="mt-1 text-sm text-slate-500">A workspace holds your conversations. Nothing is ever shared across workspaces.</p>
       <div className="mt-6 max-w-md space-y-4">
         <ErrorBox error={err} />
         <Input label="Workspace name" required minLength={2} maxLength={120} autoFocus placeholder="Acme Analytics" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
       <div className="mt-6 grid gap-3 sm:grid-cols-2">
         {[
-          { v: true, icon: Sparkles, t: "Start with demo data", d: "A fictional e-commerce company (orders, returns, inventory, campaigns) plus sample policies. Try everything in a minute." },
-          { v: false, icon: Database, t: "Start empty", d: "Connect your own database and upload your own policies in the next steps." },
+          { v: true, icon: Sparkles, t: "Start with demo data", d: "A fictional e-commerce company (orders, returns, inventory, campaigns) you can ask about and chart." },
+          { v: false, icon: Database, t: "Start empty", d: "Just chat. Paste your own numbers whenever you want a chart." },
         ].map((o) => (
           <button type="button" key={String(o.v)} onClick={() => setDemo(o.v)} aria-pressed={demo === o.v}
             className={clsx("card-hover rounded-xl border p-4 text-left", demo === o.v ? "border-brand-500 bg-brand-50/50 ring-2 ring-brand-100" : "border-slate-200 bg-surface")}>
@@ -208,13 +207,13 @@ function DoneStep({ demo }: { demo: boolean }) {
   const nav = useNavigate();
   const { feature } = useAuth();
   const ideas = demo
-    ? ["Why did Electronics revenue fall in Q3 2026?", "Which products have the highest return rate, and what does the refund policy say?", "Show monthly revenue by category for 2026"]
-    : ["What tables do I have and what do they contain?", "Show the top 10 customers by total order value", "Summarise our refund policy"];
+    ? ["Show monthly revenue as a line chart", "Pie chart of completed orders by category", "Draw a flowchart of an online order from checkout to delivery"]
+    : ["Make a pie chart: rent 1200, food 450, transport 180", "Draw a flowchart of an online order from checkout to delivery", "Compare solar and wind power side by side"];
   return (
     <div className="text-center">
       <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-gradient text-white shadow-lg animate-float"><MessageSquare className="h-7 w-7" /></div>
-      <h2 className="mt-4 text-2xl font-semibold text-slate-900">You're ready to talk to your data</h2>
-      <p className="mx-auto mt-1 max-w-lg text-sm text-slate-500">Ask in plain language. NexusAI plans the investigation, runs read-only queries, reads your policies and cites every source.</p>
+      <h2 className="mt-4 text-2xl font-semibold text-slate-900">You're ready to chat</h2>
+      <p className="mx-auto mt-1 max-w-lg text-sm text-slate-500">Ask in plain language. NexusAI answers and draws the chart, diagram or layout that fits.</p>
       <div className="mx-auto mt-6 grid max-w-2xl gap-2">
         {feature("chat") && ideas.map((q) => (
           <button key={q} onClick={() => nav("/app/chat", { state: { ask: q } })} className="card-hover flex items-center justify-between rounded-xl border border-slate-200 bg-surface px-4 py-3 text-left text-sm text-slate-700 hover:border-brand-500">

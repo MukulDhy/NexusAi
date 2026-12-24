@@ -16,14 +16,13 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: Re
         <div className="absolute inset-0 bg-grid opacity-20" aria-hidden="true" />
         <Link to="/" className="relative flex items-center gap-2"><Gauge className="h-7 w-7" /><span className="text-xl font-semibold">NexusAI</span></Link>
         <div className="relative mt-auto max-w-md">
-          <h2 className="text-3xl leading-tight font-semibold">Talk to your database. Talk to your policies. Get answers with proof.</h2>
+          <h2 className="text-3xl leading-tight font-semibold">Ask a question. Get the chart, diagram or layout that fits.</h2>
           <ul className="mt-6 space-y-3 text-sm text-white/90">
-            {["Plain-language questions become validated, read-only queries", "Every number links to the query or page it came from", "You decide which schemas, tables and documents are included"].map((t) => (
+            {["Charts and diagrams drawn from a plain-language request", "Paste your own numbers and see them right away", "Figures the AI estimated are clearly marked"].map((t) => (
               <li key={t} className="flex gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />{t}</li>
             ))}
           </ul>
         </div>
-        <div className="relative mt-10 text-xs text-white/60">PostgreSQL · MySQL · SQL Server · MongoDB · PDF · Word · Excel</div>
       </aside>
       <main className="relative flex items-center justify-center bg-surface px-6 py-12">
         <div className="absolute top-4 right-4"><ThemeToggle /></div>

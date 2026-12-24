@@ -6,7 +6,7 @@ import { Download, Table2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Funnel, FunnelChart, LabelList, Legend, Line, LineChart, Pie, PieChart,
-  ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
+  PolarAngleAxis, PolarGrid, Radar, RadarChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { fmtNumber } from "../lib/api";
 import { useTheme } from "../lib/theme";
@@ -41,7 +41,7 @@ export function useChartTheme() {
 export const CHART_TYPES = ["kpi", "line", "area", "bar", "pie", "scatter", "funnel", "heatmap", "histogram", "table"];
 
 export type ChartSpec = {
-  type: string; title?: string; x?: string; y?: string[]; series?: string; data: Record<string, any>[];
+  type: string; title?: string; x?: string; y?: string[]; series?: string; stacked?: boolean; data: Record<string, any>[];
   columns: string[]; kinds?: string[]; forecast?: { step: number; forecast: number; low_80: number; high_80: number }[];
 };
 
@@ -105,7 +105,7 @@ export function toCSV(columns: string[], rows: any[][]) {
   return [columns.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n");
 }
 
-function saveBlob(content: BlobPart, type: string, name: string) {
+export function saveBlob(content: BlobPart, type: string, name: string) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([content], { type }));
   a.download = name;
@@ -202,7 +202,7 @@ export function ChartView({ spec, height = 280, allowTypeChange = true, onTypeCh
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         {allowTypeChange && (
           <select aria-label="Chart type" value={type} onChange={(e) => changeType(e.target.value)} className="rounded-md border border-slate-200 bg-surface px-2 py-1 text-xs">
-            {CHART_TYPES.filter(canDraw).map((t) => <option key={t} value={t}>{label(t)}</option>)}
+            {(spec.type === "radar" ? ["radar", ...CHART_TYPES] : CHART_TYPES).filter(canDraw).map((t) => <option key={t} value={t}>{label(t)}</option>)}
           </select>
         )}
         <button onClick={() => setView(view === "chart" ? "table" : "chart")} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">
@@ -253,7 +253,7 @@ function Drawing({ spec, height }: { spec: ChartSpec; height: number }) {
             spec.type === "line" ? (
               <Line key={k} type="monotone" dataKey={k} stroke={SERIES[i]} strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: T.surface }} />
             ) : (
-              <Area key={k} type="monotone" dataKey={k} stroke={SERIES[i]} strokeWidth={2} fill={SERIES[i]} fillOpacity={0.12} />
+              <Area key={k} type="monotone" dataKey={k} stackId={spec.stacked ? "s" : undefined} stroke={SERIES[i]} strokeWidth={2} fill={SERIES[i]} fillOpacity={0.12} />
             ),
           )}
           {spec.forecast?.length && keys.length === 1 && spec.type === "line" ? (
@@ -283,7 +283,7 @@ function Drawing({ spec, height }: { spec: ChartSpec; height: number }) {
           <Tooltip content={<TooltipBox />} cursor={{ fill: T.cursorFill }} />
           {legend}
           {keys.map((k, i) => (
-            <Bar key={k} dataKey={k} fill={SERIES[i]} radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]} maxBarSize={44} />
+            <Bar key={k} dataKey={k} fill={SERIES[i]} stackId={spec.stacked ? "s" : undefined} radius={spec.stacked ? 0 : horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]} maxBarSize={44} />
           ))}
         </BarChart>
       </ResponsiveContainer>
@@ -300,6 +300,19 @@ function Drawing({ spec, height }: { spec: ChartSpec; height: number }) {
           </Pie>
           <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} formatter={(v) => <span className="text-slate-600">{String(v)}</span>} />
         </PieChart>
+      </ResponsiveContainer>
+    );
+  }
+  if (spec.type === "radar") {
+    return (
+      <ResponsiveContainer width="100%" height={Math.max(height, 320)}>
+        <RadarChart data={rows} outerRadius="72%">
+          <PolarGrid stroke={T.grid} />
+          <PolarAngleAxis dataKey={x} tick={{ fill: T.axis.fill, fontSize: 11 }} />
+          <Tooltip content={<TooltipBox />} />
+          {legend}
+          {keys.map((k, i) => <Radar key={k} dataKey={k} stroke={SERIES[i]} strokeWidth={2} fill={SERIES[i]} fillOpacity={0.12} />)}
+        </RadarChart>
       </ResponsiveContainer>
     );
   }

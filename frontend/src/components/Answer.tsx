@@ -9,6 +9,7 @@ import { Link, useNavigate } from "react-router";
 import { api, download } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { ChartView, DataTable } from "./Chart";
+import { GenUI } from "./GenUI";
 import { AnswerMarkdown } from "./Markdown";
 import { Button, Modal, Select, errMsg, useToast } from "./ui";
 
@@ -43,8 +44,10 @@ export function Steps({ steps, live }: { steps: Step[]; live?: boolean }) {
   );
 }
 
-export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: string; highlight?: boolean }) {
+export function SqlArtifact({ q, messageId, highlight, charted }: { q: any; messageId?: string; highlight?: boolean; charted?: boolean }) {
   const [showSql, setShowSql] = useState(false);
+  // When a generated visual already draws this query, its rows stay folded away.
+  const [showData, setShowData] = useState(!charted);
   const [save, setSave] = useState(false);
   const { feature } = useAuth();
   return (
@@ -55,6 +58,7 @@ export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: s
           <div className="text-sm font-medium text-slate-800">{q.question}</div>
         </div>
         <div className="flex gap-1.5">
+          {charted && <button aria-expanded={showData} onClick={() => setShowData(!showData)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">{showData ? "Hide data" : "Show data"}</button>}
           <button onClick={() => setShowSql(!showSql)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><Code2 className="h-3.5 w-3.5" /> SQL</button>
           {messageId && q.status === "ok" && feature("dashboards") && <button onClick={() => setSave(true)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><LayoutDashboard className="h-3.5 w-3.5" /> Save to dashboard</button>}
         </div>
@@ -62,6 +66,8 @@ export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: s
       {showSql && <pre className="mb-2 max-h-60 overflow-auto rounded-lg bg-ink-900 p-3 text-xs text-ink-100">{q.sql || "—"}</pre>}
       {q.status !== "ok" ? (
         <div className="rounded-lg bg-red-50 p-2.5 text-sm text-red-800">This query could not be completed: {q.error || q.status}{q.attempts > 1 ? ` (after ${q.attempts} attempts)` : ""}</div>
+      ) : !showData ? null : charted ? (
+        <DataTable columns={q.columns} rows={q.rows} />
       ) : q.chart ? (
         <ChartView spec={q.chart} />
       ) : (
@@ -120,6 +126,7 @@ function SaveToDashboard({ open, onClose, messageId, sqlId, defaultTitle }: { op
 }
 
 export function CitationPanel({ cite, onClose }: { cite: any; onClose: () => void }) {
+  const { feature } = useAuth();
   if (!cite) return null;
   const isWeb = !!cite.url;
   return (
@@ -133,7 +140,7 @@ export function CitationPanel({ cite, onClose }: { cite: any; onClose: () => voi
         <div className="mt-4">
           {isWeb ? (
             <a href={cite.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-brand-600">Open page <ExternalLink className="h-3.5 w-3.5" /></a>
-          ) : (
+          ) : feature("documents") && (
             <Link to={`/app/documents/${cite.document_id}?chunk=${cite.chunk_id}`} className="inline-flex items-center gap-1 text-brand-600">Open in document viewer <ExternalLink className="h-3.5 w-3.5" /></Link>
           )}
         </div>
@@ -193,10 +200,12 @@ function summarize(a: any) {
 export function AnswerBody({ content, payload, messageId, onSuggest }: { content: string; payload: any; messageId?: string; onSuggest?: (s: string) => void }) {
   const { cite, setCite, hl, onCite } = useCitationHandler(payload);
   const p = payload || {};
+  const ui: any[] = p.ui || [];
   return (
     <div>
       <AnswerMarkdown text={content} onCite={onCite} />
-      {(p.sql || []).map((q: any) => <SqlArtifact key={q.id} q={q} messageId={messageId} highlight={hl === q.id} />)}
+      <GenUI blocks={ui} messageId={messageId} onSubmit={onSuggest} />
+      {(p.sql || []).map((q: any) => <SqlArtifact key={q.id} q={q} messageId={messageId} highlight={hl === q.id} charted={ui.some((b) => b.source === q.id)} />)}
       <Analysis items={p.analysis} />
       {(p.citations?.length > 0 || p.web?.length > 0) && (
         <div className="mt-3">

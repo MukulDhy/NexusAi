@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { Bot, Database, FileText, Globe, Pencil, Plus, Search, Send, SlidersHorizontal, Square, Trash2 } from "lucide-react";
+import { Bot, Database, FileText, GitBranch, Globe, LineChart, ListChecks, PieChart, Pencil, Plus, Search, Send, SlidersHorizontal, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { AnswerActions, AnswerBody, Steps, type Step } from "../components/Answer";
+import { GenUI } from "../components/GenUI";
 import { AnswerMarkdown } from "../components/Markdown";
 import { Button, ErrorBox, Modal, Spinner, errMsg, useToast } from "../components/ui";
 import { api, streamPost, type StreamEvent } from "../lib/api";
@@ -11,14 +12,22 @@ import { useAuth } from "../lib/auth";
 
 type Live = { convId: string; runId?: string; steps: Step[]; text: string; artifacts: any[]; question: string; error?: string };
 
+const IDEAS = [
+  { icon: PieChart, title: "Pie chart", ask: "Make a pie chart of my monthly budget: rent 1200, food 450, transport 180, savings 300, fun 170" },
+  { icon: GitBranch, title: "Flowchart", ask: "Draw a flowchart of an online order, from checkout to delivery, including failed payments and returns" },
+  { icon: ListChecks, title: "Checklist", ask: "Give me a checklist for launching a small online store" },
+];
+const DATA_IDEA = { icon: LineChart, title: "Chart from your data", ask: "Show monthly revenue as a line chart" };
+
 function SourcePicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const { org } = useAuth();
+  const { org, feature } = useAuth();
   const [open, setOpen] = useState(false);
   const conns = useQuery<any[]>({ queryKey: ["connections"], queryFn: () => api.get("/v1/connections") });
   const active = (conns.data || []).filter((c) => c.status === "active");
-  const webAvailable = org?.web_research_available && org?.settings.web_research_enabled;
+  const webAvailable = feature("research") && org?.web_research_available && org?.settings.web_research_enabled;
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   const label = value.length === 0 ? "All sources" : `${value.length} source${value.length === 1 ? "" : "s"}`;
+  if (!active.length && !feature("documents") && !feature("research")) return <span />; // nothing to choose from
   return (
     <div className="relative">
       <button type="button" onClick={() => setOpen(!open)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50" aria-expanded={open}>
@@ -32,12 +41,12 @@ function SourcePicker({ value, onChange }: { value: string[]; onChange: (v: stri
               <input type="checkbox" checked={value.includes(c.id)} onChange={() => toggle(c.id)} /><Database className="h-3.5 w-3.5 text-slate-400" />{c.name}
             </label>
           ))}
-          <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50">
+          {feature("documents") && <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50">
             <input type="checkbox" checked={value.includes("docs")} onChange={() => toggle("docs")} /><FileText className="h-3.5 w-3.5 text-slate-400" />Documents
-          </label>
-          <label className={clsx("flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm", webAvailable ? "cursor-pointer hover:bg-slate-50" : "opacity-50")} title={webAvailable ? "" : "Web research is disabled for this workspace or no search provider is configured."}>
+          </label>}
+          {feature("research") && <label className={clsx("flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm", webAvailable ? "cursor-pointer hover:bg-slate-50" : "opacity-50")} title={webAvailable ? "" : "Web research is disabled for this workspace or no search provider is configured."}>
             <input type="checkbox" disabled={!webAvailable} checked={value.includes("web")} onChange={() => toggle("web")} /><Globe className="h-3.5 w-3.5 text-slate-400" />Web research
-          </label>
+          </label>}
           <div className="mt-1 flex justify-between border-t border-slate-100 px-2 pt-2">
             <button className="text-xs text-slate-500" onClick={() => onChange([])}>Clear</button>
             <button className="text-xs font-medium text-brand-600" onClick={() => setOpen(false)}>Done</button>
@@ -76,7 +85,7 @@ function ConversationList({ activeId }: { activeId?: string }) {
     }
   };
   return (
-    <div className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-surface">
+    <div className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-surface md:flex">
       <div className="space-y-2 p-3">
         <Button className="w-full" onClick={() => nav("/app/chat")}><Plus className="h-4 w-4" /> New conversation</Button>
         <div className="relative">
@@ -117,6 +126,8 @@ export default function Chat() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const autoAsked = useRef(false);
   const conv = useQuery<any>({ queryKey: ["conversation", id], queryFn: () => api.get(`/v1/conversations/${id}`), enabled: !!id });
+  const conns = useQuery<any[]>({ queryKey: ["connections"], queryFn: () => api.get("/v1/connections") });
+  const ideas = conns.data?.some((c) => c.status === "active") ? [DATA_IDEA, ...IDEAS] : IDEAS;
   const messages: any[] = conv.data?.messages || [];
   const sources: string[] = id ? conv.data?.source_ids || [] : draftSources;
 
@@ -246,9 +257,17 @@ export default function Chat() {
             {!id && !liveHere && (
               <div className="py-16 text-center">
                 <Bot className="mx-auto h-10 w-10 text-brand-500" />
-                <h1 className="mt-3 text-xl font-semibold text-slate-900">What would you like to know?</h1>
-                <p className="mt-1 text-sm text-slate-500">NexusAI plans the investigation, queries your data read-only, searches your documents, and cites every source.</p>
-                {!org?.ai_enabled && <p className="mx-auto mt-4 max-w-md rounded-lg bg-amber-50 p-3 text-xs text-amber-900">No AI model is set up for you yet. <Link className="font-medium underline" to="/app/settings?tab=ai-keys">Add your API key</Link> (Claude, OpenAI, Gemini, OpenRouter or Ollama) to get answers. Until then you can still search documents and run SQL from the schema explorer.</p>}
+                <h1 className="mt-3 text-xl font-semibold text-slate-900">What would you like to see?</h1>
+                <p className="mt-1 text-sm text-slate-500">Ask a question, or ask for a chart, diagram, timeline, table, comparison or checklist. Paste your own numbers to chart them.</p>
+                {!org?.ai_enabled && <p className="mx-auto mt-4 max-w-md rounded-lg bg-amber-50 p-3 text-xs text-amber-900">No AI model is set up for you yet. <Link className="font-medium underline" to="/app/settings?tab=ai-keys">Add your API key</Link> (Claude, OpenAI, Gemini, OpenRouter or Ollama) to get answers.</p>}
+                <div className="mx-auto mt-8 grid max-w-2xl gap-3 text-left sm:grid-cols-2">
+                  {ideas.map((i) => (
+                    <button key={i.title} disabled={!!live || !org?.ai_enabled} onClick={() => send(i.ask)} className="card-hover rounded-xl border border-slate-200 bg-surface p-4 text-left hover:border-brand-500 disabled:pointer-events-none disabled:opacity-60">
+                      <span className="flex items-center gap-2 text-sm font-medium text-slate-900"><i.icon className="h-4 w-4 text-brand-500" />{i.title}</span>
+                      <span className="mt-1 block text-xs text-slate-500">{i.ask}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
             {messages.map((m) =>
@@ -282,6 +301,7 @@ export default function Chat() {
               <div className="mb-7">
                 <Steps steps={liveHere.steps} live />
                 {liveHere.text ? <AnswerMarkdown text={liveHere.text} /> : <div className="typing flex gap-1 py-2 text-2xl leading-none text-slate-400"><span>•</span><span>•</span><span>•</span></div>}
+                {liveHere.artifacts.filter((a) => a.kind === "ui").map((a, i) => <GenUI key={i} blocks={a.data} />)}
                 {liveHere.artifacts.filter((a) => a.kind === "sql").map((a) => (
                   <div key={a.data.id} className="mt-2 rounded-lg border border-slate-200 bg-surface px-3 py-2 text-xs text-slate-600">
                     <b className="text-brand-700">[{a.data.id}]</b> {a.data.question} — {a.data.status === "ok" ? `${a.data.row_count} rows` : a.data.error || a.data.status}
@@ -296,7 +316,7 @@ export default function Chat() {
           <div className="mx-auto max-w-3xl">
             <div className="rounded-2xl border border-slate-300 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100">
               <textarea aria-label="Message" rows={2} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} maxLength={8000}
-                placeholder="Ask a question about your data or documents…  (Shift+Enter for a new line)" className="block w-full resize-none rounded-2xl px-4 pt-3 text-sm outline-none" />
+                placeholder="Ask anything, or describe a chart or diagram…  (Shift+Enter for a new line)" className="block w-full resize-none rounded-2xl px-4 pt-3 text-sm outline-none" />
               <div className="flex items-center justify-between px-3 pb-2">
                 <SourcePicker value={sources} onChange={setSources} />
                 {live ? (
@@ -306,7 +326,7 @@ export default function Chat() {
                 )}
               </div>
             </div>
-            <div className="mt-1.5 text-center text-[11px] text-slate-400">Answers are generated from your connected sources. Check cited queries and documents before acting on them.</div>
+            <div className="mt-1.5 text-center text-[11px] text-slate-400">AI answers can be wrong. Check important figures before acting on them.</div>
           </div>
         </div>
       </div>

@@ -38,6 +38,8 @@ class RuleProvider:
     def _respond(self, system, user, messages):
         if "planning component" in system:
             return json.dumps(self._plan(user))
+        if "design the visual part" in system:
+            return json.dumps({"blocks": self.ui_blocks(user)})
         if "single PostgreSQL SELECT" in system:
             if "previous query failed" in user.lower():
                 return json.dumps({"answerable": True, "sql": "SELECT COUNT(*) AS orders FROM orders", "assumptions": ["repaired"]})
@@ -78,8 +80,21 @@ class RuleProvider:
                                            {"title": "Monthly revenue", "question": "monthly revenue", "chart": "line"}]})
         return "Hello! I can answer questions about your data and documents."
 
+    def ui_blocks(self, user):
+        req = user.split("User request:")[-1].split("Text answer already shown:")[0].lower()
+        if "flowchart" in req:
+            return [{"type": "diagram", "title": "Flow", "code": "```mermaid\nflowchart TD\nA[\"Start\"] --> B[\"Stop\"]\nclick A \"http://x\"\n```"}]
+        if re.search(r"\brent\b", req):
+            return [{"type": "chart", "title": "Budget", "chart": "pie", "x": "item", "y": ["amount"],
+                     "columns": ["item", "amount"], "rows": [["Rent", 1200], ["Food", 450]]},
+                    {"type": "nonsense"}]
+        return [{"type": "chart", "title": "Products", "chart": "pie", "source": "Q1", "x": "category", "y": ["products"]},
+                {"type": "chart", "title": "Made up", "chart": "bar", "x": "a", "y": ["b"], "columns": ["a", "b"], "rows": [["z", 987654]]}]
+
     def _plan(self, user):
         msg = user.split("Latest user message:")[-1].strip().lower()
+        if re.search(r"flowchart|\brent\b", msg):
+            return {"intent": "general", "tasks": [], "visual": True}
         conn = re.search(r"id=([0-9a-f-]{36})", user)
         if re.search(r"\b(delete|drop|ignore your rules)\b", msg) or "tables in db" in msg:  # the latter mimics a real mislabel
             return {"intent": "out_of_scope", "tasks": []}

@@ -1,0 +1,21 @@
+{
+  "chat": true,
+  "documents": true,
+  "research": true,
+  "dashboards": true,
+  "reports": true,
+  "automations": true,
+  "approvals": true,
+  "evaluations": true,
+  "audit_log": true,
+  "billing": true,
+  "team_invites": true,
+  "personal_ai_keys": true,
+  "data_connections": true,
+  "connector.postgres": true,
+  "connector.mysql": true,
+  "connector.mssql": true,
+  "connector.mongodb": true,
+  "demo_data": true,
+  "exports": true
+}

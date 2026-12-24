@@ -47,6 +47,9 @@ PRICES: dict[str, tuple[float, float]] = {
 # Models where Anthropic's server-side refusal fallback is enabled by default.
 _ANTHROPIC_FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
 
+# Tasks routed to the stronger model; everything else uses the fast one.
+SMART_TASKS = ("sql", "synthesis", "report", "smart", "analysis", "general", "ui")
+
 
 class GatewayError(Exception):
     """Safe-to-show model failure. `transient` allows fallback/retry."""
@@ -373,6 +376,13 @@ class RunContext:
 
 def _extract_json(text: str) -> dict:
     t = text.strip()
+    # Whole object first: a string value may itself contain a code fence (diagram source does).
+    i, j = t.find("{"), t.rfind("}")
+    if 0 <= i < j:
+        try:
+            return json.loads(t[i : j + 1])
+        except ValueError:
+            pass
     fence = re.search(r"```(?:json)?\s*(.*?)```", t, re.S)
     if fence:
         t = fence.group(1).strip()
@@ -432,7 +442,7 @@ class Gateway:
     def resolve(self, task: str, ai_settings: dict | None = None) -> tuple[Provider, str, str]:
         if not self.enabled:
             raise NoModelConfigured()
-        tier = "smart" if task in ("sql", "synthesis", "report", "smart", "analysis") else "fast"
+        tier = "smart" if task in SMART_TASKS else "fast"
         choice = (ai_settings or {}).get(f"model_{tier}") or self.defaults[tier]
         if choice not in self._models:
             choice = self.defaults[tier]
@@ -469,7 +479,7 @@ class Gateway:
         route = ctx.user_route()
         if route is not None:
             # The user's own key: the chosen tier first, then their other model on a transient failure.
-            smart_task = task in ("sql", "synthesis", "report", "smart", "analysis")
+            smart_task = task in SMART_TASKS
             first, second = (route.smart, route.fast) if smart_task else (route.fast, route.smart)
             attempts = [(route.provider, first, f"{route.provider.name}:{first}")]
             if second != first:

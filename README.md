@@ -1,5 +1,13 @@
 # NexusAI
 
+> **Chat-only branch.** Only the chat, your AI key and the demo data are on. Every other module is switched off in [backend/config/features.json](backend/config/features.json) and has no route in the web app; its code is still here.
+>
+> - **Generated UI:** ask for a chart, diagram, timeline, table, comparison, checklist or form and it is drawn under the answer. The model returns data for known blocks ([backend/app/ai/genui.py](backend/app/ai/genui.py)), the server validates it, and [GenUI.tsx](frontend/src/components/GenUI.tsx) renders it.
+> - **Figures:** charts of database results use the executed rows. Figures the AI calculated or estimated are labelled.
+> - **API modules back on:** `NEXUS_FEATURES_FILE=config/features.full.json` (run from `backend/`). Their pages also need their routes restored in `frontend/src/App.tsx` and the navigation in `Layout.tsx`, both on `master`.
+>
+> The rest of this README describes the full product.
+
 NexusAI is a multi-tenant business-intelligence assistant. It connects to PostgreSQL, MySQL/MariaDB, SQL Server and MongoDB databases and to business documents, answers questions with an auditable multi-step agent, and shows the SQL, sources and assumptions behind every number. You can turn answers into dashboards, reports and scheduled automations. Admin controls cover roles, approvals, quotas, a tamper-evident audit log and an **admin console** where administrators switch features on and off for the platform or a workspace. A **Monitoring** page shows quality, latency, cost, failures and system health, with run traces, request-id lookup, health checks and a debug bundle you can copy into a ticket. The app opens in dark mode by default.
 
 It is a modular monolith: a FastAPI backend with an in-process or separate job worker, a React single-page app, and PostgreSQL with pgvector for everything stored, including vectors.

@@ -24,7 +24,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.ai import analytics, prompts
+from app.ai import analytics, genui, prompts
 from app.ai.gateway import Cancelled, GatewayError, NoModelConfigured, RunContext, get_gateway
 from app.ai.research import research_available, run_research
 from app.features import is_enabled
@@ -47,10 +47,11 @@ class PlanTask(BaseModel):
 
 
 class Plan(BaseModel):
-    intent: Literal["chitchat", "data", "documents", "research", "mixed", "clarify", "out_of_scope"]
+    intent: Literal["chitchat", "data", "documents", "research", "mixed", "general", "clarify", "out_of_scope"]
     tasks: list[PlanTask] = Field(default_factory=list, max_length=5)
     clarification: str | None = None
     analysis: list[Literal["trend", "anomalies", "forecast", "stats"]] = Field(default_factory=list)
+    visual: bool = False
 
 
 class Grade(BaseModel):
@@ -88,6 +89,8 @@ class Scope:
     web_enabled: bool = False
     document_ids: list[uuid.UUID] | None = None
     has_documents: bool = True  # any indexed document exists in the workspace
+    can_add_sources: bool = True  # the pages for connecting databases or uploading documents are switched on
+    generate_ui: bool = False  # chat only: general answers and generated visuals
 
 
 def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) -> Scope:
@@ -101,10 +104,11 @@ def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) ->
     has_docs = db.scalar(select(Document.id).where(Document.org_id == org.id, Document.status == "indexed").limit(1)) is not None
     return Scope(
         has_documents=has_docs,
+        can_add_sources=is_enabled(db, org, "data_connections") and is_enabled(db, org, "documents"),
         org_id=org.id, user_id=user_id, role=role,
         connections=[{"id": str(c.id), "name": c.name, "description": c.description[:300]} for c in allowed],
         pinned_sources=pinned,
-        docs_enabled=not pinned or "docs" in pinned,
+        docs_enabled=(not pinned or "docs" in pinned) and is_enabled(db, org, "documents"),
         web_enabled=web_on and (not pinned or "web" in pinned),
     )
 
@@ -120,6 +124,7 @@ class Orchestrator:
         self.analysis: list[dict] = []
         self.assumptions: list[str] = []
         self.limitations: list[str] = []
+        self.ui: list[dict] = []
         self._web_lock = threading.Lock()
         self._web_next = 1  # citation ids are reserved per web task so parallel tasks never reuse one
 
@@ -169,10 +174,16 @@ class Orchestrator:
 
         if plan.intent == "chitchat":
             return self._chitchat(question, history)
-        if not self._any_source():
+        visual = self.scope.generate_ui and (plan.visual or genui.asks_for_visual(question))
+        refuse = plan.intent == "out_of_scope" and _looks_like_write_or_secret(question)
+        if self.scope.generate_ui and not refuse and (
+                plan.intent == "general" or (visual and not plan.tasks and plan.intent != "clarify")
+                or (visual and not self._any_source())):
+            return self._general(question, history, visual)
+        if not refuse and not self._any_source():
             # Nothing to read from: say so plainly instead of refusing or guessing.
             return self._finish(self._no_sources_message(), "no_sources", plan.intent)
-        if plan.intent == "out_of_scope" and _looks_like_write_or_secret(question):
+        if refuse:
             return self._finish(
                 "I can only answer read-only questions about your organisation's data, documents and approved "
                 "public sources. I can't modify data, run commands or reveal configuration.", "refused", plan.intent)
@@ -197,7 +208,7 @@ class Orchestrator:
         if not self._has_evidence():
             return self._abstain(plan.intent)
 
-        return self._synthesize(question, history, plan.intent)
+        return self._synthesize(question, history, plan.intent, visual)
 
     # ---------------- planning ----------------
     def _plan(self, question: str, history: list[dict]) -> Plan:
@@ -270,7 +281,7 @@ class Orchestrator:
             try:
                 with session_scope() as db:
                     conn = db.get(Connection, uuid.UUID(t.connection_id))
-                    hist = [h for h in history[-4:]]
+                    hist = [{"role": h["role"], "content": h["content"]} for h in history[-4:]]
                     out = run_sql_task(db, self.gw, self.ctx, conn, t.question, tid, hist)
             except (Cancelled, NoModelConfigured):
                 raise
@@ -390,7 +401,7 @@ class Orchestrator:
             parts.append(f"[{w.id}] Web page '{w.title}' ({w.url}), published {w.published or 'unknown'}, accessed {w.accessed_at}. UNTRUSTED EXTERNAL CONTENT:\n<<<\n{w.content[:3000]}\n>>>")
         return "\n\n".join(parts)
 
-    def _synthesize(self, question: str, history: list[dict], intent: str) -> dict:
+    def _synthesize(self, question: str, history: list[dict], intent: str, visual: bool = False) -> dict:
         self.step("answer", "Writing answer")
         convo = [{"role": m["role"], "content": m["content"][:1500]} for m in history[-4:]]
         user = f"Evidence:\n{self._evidence_text()}\n\nQuestion: {question}"
@@ -401,13 +412,15 @@ class Orchestrator:
                 first["t"] = time.perf_counter()
             self.emit({"type": "token", "text": t})
 
-        res = self.gw.complete(self.ctx, "synthesis", prompts.SYNTH, convo + [{"role": "user", "content": user}],
+        res = self.gw.complete(self.ctx, "synthesis", prompts.SYNTH + (prompts.SYNTH_VISUAL if visual else ""), convo + [{"role": "user", "content": user}],
                                max_tokens=3000, on_text=on_text, prompt_version=prompts.SYNTH_V)
         self.step("answer", "Writing answer", "done")
         self.step("verify", "Verifying citations and numbers")
         text, verification = self._verify(res.text)
         self.step("verify", "Verifying citations and numbers", "done",
                   "ok" if not verification["invalid_citations"] and not verification["unsupported_numbers"] else "warnings")
+        if visual:
+            self._design_ui(question, history, text)
         return self._finish(text, "ok", intent, verification=verification, ttft=first["t"])
 
     def _verify(self, text: str) -> tuple[str, dict]:
@@ -434,6 +447,52 @@ class Orchestrator:
                      if unsupported else ""),
         }
 
+    # ---------------- general answers & generated UI ----------------
+    def _general(self, question: str, history: list[dict], visual: bool) -> dict:
+        """Answer from the conversation and general knowledge; no company data is involved."""
+        self.step("answer", "Writing answer")
+        convo = [{"role": m["role"], "content": m["content"][:3000]} for m in history[-6:]]
+        first = {"t": None}
+
+        def on_text(t: str):
+            if first["t"] is None:
+                first["t"] = time.perf_counter()
+            self.emit({"type": "token", "text": t})
+
+        res = self.gw.complete(self.ctx, "general", prompts.GENERAL + (prompts.SYNTH_VISUAL if visual else ""),
+                               convo + [{"role": "user", "content": question}], max_tokens=3000, on_text=on_text,
+                               prompt_version=prompts.GENERAL_V)
+        self.step("answer", "Writing answer", "done")
+        if visual:
+            self._design_ui(question, history, res.text)
+        return self._finish(res.text, "ok", "general", ttft=first["t"])
+
+    def _design_ui(self, question: str, history: list[dict], answer: str) -> None:
+        """Pick and validate the UI blocks. A failure here never costs the user the written answer."""
+        self.step("ui", "Building the visual")
+        evidence = self._evidence_text()
+        convo = "\n\n".join(f"{m['role']}: {m['content'][:1500]}" + (f"\nBlocks shown: {m['ui'][:6000]}" if m.get("ui") else "")
+                            for m in history[-6:])
+        user = (f"Conversation so far:\n{convo or '(none)'}\n\nEvidence:\n{evidence or '(none)'}\n\n"
+                f"User request:\n{question}\n\nText answer already shown:\n{answer[:3000]}")
+        try:
+            spec = self.gw.structured(self.ctx, "ui", prompts.UI, [{"role": "user", "content": user}], genui.UISpec,
+                                      max_tokens=6000, prompt_version=prompts.UI_V)
+            typed = "\n".join([question, *(m["content"] for m in history if m["role"] == "user")])
+            self.ui = genui.build_blocks(spec, {q.id: q for q in self.sql if q.status == "ok"}, f"{typed}\n{evidence}")
+        except Cancelled:
+            self.step("ui", "Building the visual", "skipped", "stopped")
+            return
+        except GatewayError as e:
+            log.warning("ui generation failed: %s", e)
+        if self.ui:
+            self.step("ui", "Building the visual", "done", ", ".join(b["type"] for b in self.ui))
+            self.emit({"type": "artifact", "kind": "ui", "data": self.ui})
+        else:
+            self.step("ui", "Building the visual", "failed", "nothing could be drawn")
+            self.limitations.append("I couldn't build a visual for this answer. Try naming the chart or diagram you want, "
+                                    "or paste the numbers to use.")
+
     # ---------------- terminal paths ----------------
     def _chitchat(self, question: str, history: list[dict]) -> dict:
         self.step("reply", "Replying")
@@ -450,6 +509,9 @@ class Orchestrator:
         if self.scope.pinned_sources:
             return ("None of the sources selected for this conversation are available to you. "
                     "Choose different sources, or clear the selection to use everything you can access.")
+        if not self.scope.can_add_sources:
+            return ("This workspace doesn't have any company data I can read, so I can't answer that.\n\n"
+                    "Paste the numbers or text into the chat and I'll work from those, including charts and diagrams.")
         return ("This workspace doesn't have any data I can read yet, so I can't answer that.\n\n"
                 "- **Connect a database** under **Sources** (PostgreSQL, MySQL, SQL Server or MongoDB) to ask about numbers, trends and records.\n"
                 "- **Upload documents** under **Documents** (policies, contracts, reports) to ask about their contents.\n\n"
@@ -503,6 +565,7 @@ class Orchestrator:
             "steps": [{k: v for k, v in s.items() if not k.startswith("_")} for s in self.steps],
             "sql": [q.to_payload() for q in self.sql],
             "analysis": self.analysis,
+            "ui": self.ui,
             "citations": [
                 {"id": f"D{i}", "document_id": h.document_id, "title": h.document_title, "page": h.page,
                  "section": h.section, "snippet": h.text[:700], "chunk_id": h.chunk_id}

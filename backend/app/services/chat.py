@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 
-from app.ai import prompts
+from app.ai import genui, prompts
 from app.ai.gateway import GatewayError, RunContext, get_gateway
 from app.ai.orchestrator import Orchestrator, build_scope
 from app.db import session_scope
@@ -57,7 +57,10 @@ def build_history(db, conversation_id: uuid.UUID, before: Message | None) -> lis
             sqls = [s.get("sql") for s in (m.payload or {}).get("sql", []) if s.get("status") == "ok"]
             if sqls:
                 content += "\n\n(SQL used: " + " ;; ".join(sqls)[:1200] + ")"
-        out.append({"role": m.role, "content": content})
+        ui = (m.payload or {}).get("ui") or []
+        if ui:
+            content += "\n\n(Visuals shown: " + ", ".join(f"{b['type']} '{b.get('title', '')}'" for b in ui) + ")"
+        out.append({"role": m.role, "content": content, "ui": genui.for_history(ui) if ui else ""})
     return out[-10:]
 
 
@@ -76,6 +79,7 @@ def stream_answer(caller: Caller, conversation_id: uuid.UUID, user_message_id: u
         question = user_msg.content
         history = build_history(db, conversation_id, user_msg)
         scope = build_scope(db, org, caller.user_id, caller.role, conv.source_ids)
+        scope.generate_ui = True
         run = Run(org_id=caller.org_id, user_id=caller.user_id, conversation_id=conversation_id, kind="chat",
                   request_id=request_id)
         db.add(run)
