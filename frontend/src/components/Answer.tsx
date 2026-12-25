@@ -8,6 +8,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, download } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { Brief } from "./Brief";
 import { ChartView, DataTable } from "./Chart";
 import { GenUI } from "./GenUI";
 import { AnswerMarkdown } from "./Markdown";
@@ -59,8 +60,8 @@ export function SqlArtifact({ q, messageId, highlight, charted }: { q: any; mess
         </div>
         <div className="flex gap-1.5">
           {charted && <button aria-expanded={showData} onClick={() => setShowData(!showData)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">{showData ? "Hide data" : "Show data"}</button>}
-          <button onClick={() => setShowSql(!showSql)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><Code2 className="h-3.5 w-3.5" /> SQL</button>
-          {messageId && q.status === "ok" && feature("dashboards") && <button onClick={() => setSave(true)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><LayoutDashboard className="h-3.5 w-3.5" /> Save to dashboard</button>}
+          {q.sql && <button onClick={() => setShowSql(!showSql)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><Code2 className="h-3.5 w-3.5" /> SQL</button>}
+          {messageId && q.status === "ok" && q.sql && feature("dashboards") && <button onClick={() => setSave(true)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><LayoutDashboard className="h-3.5 w-3.5" /> Save to dashboard</button>}
         </div>
       </div>
       {showSql && <pre className="mb-2 max-h-60 overflow-auto rounded-lg bg-ink-900 p-3 text-xs text-ink-100">{q.sql || "—"}</pre>}
@@ -203,6 +204,7 @@ export function AnswerBody({ content, payload, messageId, onSuggest }: { content
   const ui: any[] = p.ui || [];
   return (
     <div>
+      {p.brief && <Brief brief={p.brief} onAsk={onSuggest} />}
       <AnswerMarkdown text={content} onCite={onCite} />
       <GenUI blocks={ui} messageId={messageId} onSubmit={onSuggest} />
       {(p.sql || []).map((q: any) => <SqlArtifact key={q.id} q={q} messageId={messageId} highlight={hl === q.id} charted={ui.some((b) => b.source === q.id)} />)}

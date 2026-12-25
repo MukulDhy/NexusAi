@@ -4,7 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { fmtNumber } from "../lib/api";
 import { ChartView, DataTable } from "./Chart";
 import { Diagram } from "./Diagram";
-import { Button, Input, Select } from "./ui";
+import { Button, Input, Select, Textarea } from "./ui";
 
 const TONE_TEXT: Record<string, string> = { good: "text-emerald-600", bad: "text-red-600", warn: "text-amber-600", neutral: "text-slate-900" };
 const TONE_EDGE: Record<string, string> = { good: "border-t-emerald-500", bad: "border-t-red-500", warn: "border-t-amber-500", neutral: "border-t-brand-500" };
@@ -79,23 +79,51 @@ function Checklist({ items, storageKey }: { items: any[]; storageKey?: string })
 
 /** Submitting sends the filled-in values as the user's next chat message. */
 function GeneratedForm({ block, onSubmit }: { block: any; onSubmit?: (text: string) => void }) {
-  const [values, setValues] = useState<Record<number, string>>({});
-  const set = (i: number, v: string) => setValues({ ...values, [i]: v });
+  const [values, setValues] = useState<Record<number, string>>(() => Object.fromEntries(block.fields.map((f: any, i: number) => {
+    // A select can only start on one of its own options; a slider always has a position.
+    if (f.kind === "select" && !f.options.includes(String(f.value))) return [i, ""];
+    if (f.kind === "multiselect") return [i, f.options.includes(String(f.value)) ? String(f.value) : ""];
+    return [i, String(f.value ?? (f.kind === "range" ? f.min : ""))];
+  })));
+  const [missing, setMissing] = useState("");
+  const set = (i: number, v: string) => { setMissing(""); setValues({ ...values, [i]: v }); };
+  const picked = (i: number) => (values[i] || "").split("\n").filter(Boolean);
+  const needed = (f: any) => f.required !== false; // forms saved before "required" existed have no such key
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    onSubmit?.(`${block.title}\n${block.fields.map((f: any, i: number) => `- ${f.label}: ${values[i]}`).join("\n")}`);
+    const empty = block.fields.find((f: any, i: number) => needed(f) && !(values[i] || "").trim());
+    if (empty) return setMissing(empty.label);
+    onSubmit?.(`${block.title}\n${block.fields.map((f: any, i: number) => [f.label, picked(i).join(", ")]).filter((x: string[]) => x[1]).map((x: string[]) => `- ${x[0]}: ${x[1]}`).join("\n")}`);
   };
   return (
     <form onSubmit={submit}>
       <fieldset disabled={!onSubmit} className="grid gap-3 disabled:opacity-60 sm:grid-cols-2">
         {block.fields.map((f: any, i: number) => f.kind === "select" && f.options.length ? (
-          <Select key={i} label={f.label} required value={values[i] || ""} onChange={(e) => set(i, e.target.value)}>
-            <option value="" disabled>Choose…</option>
+          <Select key={i} label={f.label} required={needed(f)} value={values[i] || ""} onChange={(e) => set(i, e.target.value)}>
+            <option value="" disabled={needed(f)}>{needed(f) ? "Choose…" : "Any"}</option>
             {f.options.map((o: string) => <option key={o}>{o}</option>)}
           </Select>
+        ) : f.kind === "multiselect" ? (
+          <fieldset key={i} className="sm:col-span-2">
+            <legend className="mb-1 text-sm font-medium text-slate-700">{f.label}</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {f.options.map((o: string) => {
+                const on = picked(i).includes(o);
+                return <button type="button" key={o} aria-pressed={on} onClick={() => set(i, (on ? picked(i).filter((x) => x !== o) : [...picked(i), o]).join("\n"))} className={clsx("rounded-full border px-3 py-1 text-xs", on ? "border-brand-500 bg-brand-50 font-medium text-brand-700" : "border-slate-300 text-slate-600 hover:bg-slate-50")}>{o}</button>;
+              })}
+            </div>
+          </fieldset>
+        ) : f.kind === "range" ? (
+          <label key={i} className="block">
+            <span className="mb-1 flex justify-between text-sm font-medium text-slate-700">{f.label}<output className="tabular-nums">{fmtNumber(Number(values[i]))}</output></span>
+            <input type="range" className="w-full accent-brand-500" min={f.min} max={f.max} step={f.step || "any"} value={values[i]} onChange={(e) => set(i, e.target.value)} />
+          </label>
+        ) : f.kind === "textarea" ? (
+          <div key={i} className="sm:col-span-2"><Textarea label={f.label} rows={3} required={needed(f)} maxLength={2000} placeholder={f.placeholder} value={values[i] || ""} onChange={(e) => set(i, e.target.value)} /></div>
         ) : (
-          <Input key={i} label={f.label} required maxLength={500} type={f.kind === "select" ? "text" : f.kind} step="any" placeholder={f.placeholder} value={values[i] || ""} onChange={(e) => set(i, e.target.value)} />
+          <Input key={i} label={f.label} required={needed(f)} min={f.min ?? undefined} max={f.max ?? undefined} maxLength={500} type={f.kind === "select" ? "text" : f.kind} step="any" placeholder={f.placeholder} value={values[i] || ""} onChange={(e) => set(i, e.target.value)} />
         ))}
+        {missing && <p role="alert" className="text-sm text-red-600 sm:col-span-2">Fill in “{missing}” to continue.</p>}
         <div className="sm:col-span-2"><Button size="sm">{block.submit_label}</Button></div>
       </fieldset>
     </form>

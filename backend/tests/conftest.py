@@ -8,7 +8,7 @@ import uuid
 os.environ["NEXUS_ENV"] = "test"
 os.environ.setdefault("NEXUS_DATABASE_URL", "postgresql+psycopg://nexus:nexus_dev_password@localhost:55432/nexus_test")
 os.environ["NEXUS_STORAGE_DIR"] = tempfile.mkdtemp(prefix="nexus-test-")
-# The shipped features.json is chat-only; the suite covers every module, so it runs with everything on.
+# The shipped features.json has some modules off; the suite covers every module, so it runs with everything on.
 os.environ["NEXUS_FEATURES_FILE"] = os.path.join(os.path.dirname(__file__), "..", "config", "features.full.json")
 os.environ["NEXUS_RATE_LIMIT_PER_MINUTE"] = "100000"
 os.environ["NEXUS_AUTH_RATE_LIMIT_PER_MINUTE"] = "100000"

@@ -15,7 +15,7 @@ import json
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator, model_validator
 
 from app.ai.charts import bind_chart
 
@@ -101,9 +101,22 @@ class ChecklistBlock(BaseModel):
 
 class FormField(BaseModel):
     label: str = Field(max_length=120)
-    kind: Literal["text", "number", "select", "date"] = "text"
+    kind: Literal["text", "textarea", "number", "range", "select", "multiselect", "date"] = "text"
     options: list[str] = Field(default_factory=list, max_length=20)
     placeholder: str = Field(default="", max_length=120)
+    value: str | int | float | None = Field(default=None, description="Starting value, when there is a sensible one")
+    min: float | None = None
+    max: float | None = None
+    step: float | None = Field(default=None, gt=0)
+    required: bool = True
+
+    @model_validator(mode="after")
+    def _usable(self):
+        if self.kind in ("select", "multiselect") and not self.options:
+            self.kind = "text"  # nothing to pick from: let the user type
+        if self.kind == "range" and (self.min is None or self.max is None or self.min >= self.max):
+            self.kind = "number"
+        return self
 
 
 class FormBlock(BaseModel):
@@ -137,6 +150,17 @@ class UISpec(BaseModel):
         if first_error and not good:  # nothing usable: let the gateway ask the model to correct it
             raise ValueError(str(first_error)[:400])
         return good
+
+
+def make_form(title: str, fields: list[dict], submit_label: str = "Continue") -> dict | None:
+    """A form block from the planner's fields; badly described fields are left out."""
+    good = []
+    for f in fields[:6]:
+        try:
+            good.append(FormField.model_validate(f))
+        except ValidationError:
+            continue
+    return {"id": "U1", **FormBlock(type="form", title=title, fields=good, submit_label=submit_label).model_dump()} if good else None
 
 
 # ---------------- request detection ----------------

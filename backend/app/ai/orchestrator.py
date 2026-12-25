@@ -12,6 +12,7 @@ Observable progress is emitted as events (no hidden reasoning is exposed):
 from __future__ import annotations
 
 import concurrent.futures as cf
+import datetime as dt
 import logging
 import re
 import threading
@@ -24,7 +25,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.ai import analytics, genui, prompts
+from app.ai import analytics, brief as briefs, genui, prompts
 from app.ai.gateway import Cancelled, GatewayError, NoModelConfigured, RunContext, get_gateway
 from app.ai.research import research_available, run_research
 from app.features import is_enabled
@@ -41,7 +42,7 @@ _GREETING = re.compile(r"^\s*(hi|hello|hey|thanks|thank you|good (morning|aftern
 
 
 class PlanTask(BaseModel):
-    tool: Literal["sql", "docs", "web"]
+    tool: Literal["sql", "schema", "docs", "web"]
     question: str = Field(max_length=600)
     connection_id: str | None = None
 
@@ -52,6 +53,8 @@ class Plan(BaseModel):
     clarification: str | None = None
     analysis: list[Literal["trend", "anomalies", "forecast", "stats"]] = Field(default_factory=list)
     visual: bool = False
+    brief: briefs.Brief | None = None
+    form: list[dict] = Field(default_factory=list, description="Only with intent clarify: fields for the missing details")
 
 
 class Grade(BaseModel):
@@ -83,14 +86,15 @@ class Scope:
     org_id: uuid.UUID
     user_id: uuid.UUID
     role: str
-    connections: list[dict]  # [{id, name, description}]
+    connections: list[dict]  # [{id, name, description, catalog}]
     pinned_sources: list[str] = field(default_factory=list)
     docs_enabled: bool = True
     web_enabled: bool = False
     document_ids: list[uuid.UUID] | None = None
     has_documents: bool = True  # any indexed document exists in the workspace
     can_add_sources: bool = True  # the pages for connecting databases or uploading documents are switched on
-    generate_ui: bool = False  # chat only: general answers and generated visuals
+    generate_ui: bool = False  # chat only: general answers, generated visuals and the brief
+    document_titles: list[str] = field(default_factory=list)
 
 
 def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) -> Scope:
@@ -102,13 +106,17 @@ def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) ->
     settings = (org.settings or {})
     web_on = bool(settings.get("web_research_enabled")) and research_available() and is_enabled(db, org, "research")
     has_docs = db.scalar(select(Document.id).where(Document.org_id == org.id, Document.status == "indexed").limit(1)) is not None
+    docs_on = (not pinned or "docs" in pinned) and is_enabled(db, org, "documents")
+    budget = briefs.CATALOG_CHARS // max(1, len(allowed))
     return Scope(
         has_documents=has_docs,
+        document_titles=briefs.document_titles(db, org.id, role) if docs_on and has_docs else [],
         can_add_sources=is_enabled(db, org, "data_connections") and is_enabled(db, org, "documents"),
         org_id=org.id, user_id=user_id, role=role,
-        connections=[{"id": str(c.id), "name": c.name, "description": c.description[:300]} for c in allowed],
+        connections=[{"id": str(c.id), "name": c.name, "description": c.description[:300],
+                      "catalog": briefs.catalog(db, c, budget)} for c in allowed],
         pinned_sources=pinned,
-        docs_enabled=(not pinned or "docs" in pinned) and is_enabled(db, org, "documents"),
+        docs_enabled=docs_on,
         web_enabled=web_on and (not pinned or "web" in pinned),
     )
 
@@ -125,6 +133,7 @@ class Orchestrator:
         self.assumptions: list[str] = []
         self.limitations: list[str] = []
         self.ui: list[dict] = []
+        self.brief: dict | None = None
         self._web_lock = threading.Lock()
         self._web_next = 1  # citation ids are reserved per web task so parallel tasks never reuse one
 
@@ -170,7 +179,8 @@ class Orchestrator:
 
         self.step("plan", "Understanding question")
         plan = self._plan(question, history)
-        self.step("plan", "Understanding question", "done", plan.intent)
+        self._set_brief(plan)
+        self.step("plan", "Understanding question", "done", (self.brief or {}).get("goal") or plan.intent)
 
         if plan.intent == "chitchat":
             return self._chitchat(question, history)
@@ -189,6 +199,7 @@ class Orchestrator:
                 "public sources. I can't modify data, run commands or reveal configuration.", "refused", plan.intent)
         if plan.intent == "clarify" or (not plan.tasks and plan.clarification):
             msg = plan.clarification or "Could you clarify what you mean?"
+            self._clarify_form(plan)
             return self._finish(msg, "clarify", plan.intent)
         if not plan.tasks:
             return self._finish("I couldn't find a data source or document that could answer this. "
@@ -211,16 +222,55 @@ class Orchestrator:
         return self._synthesize(question, history, plan.intent, visual)
 
     # ---------------- planning ----------------
+    def _set_brief(self, plan: Plan) -> None:
+        """Record how the question was read and show it before any work starts."""
+        if not self.scope.generate_ui or not plan.brief or plan.intent not in ("data", "documents", "research", "mixed"):
+            return
+        names = {c["id"]: c["name"] for c in self.scope.connections}
+        sources = [names[t.connection_id] for t in plan.tasks if t.connection_id in names]
+        sources += ["Documents"] if any(t.tool == "docs" for t in plan.tasks) else []
+        sources += ["Web"] if any(t.tool == "web" for t in plan.tasks) else []
+        self.brief = briefs.to_payload(plan.brief, dt.date.today(), sources)
+        if not self.brief["goal"]:
+            self.brief = None
+            return
+        self.assumptions += self.brief["assumptions"]
+        self.emit({"type": "artifact", "kind": "brief", "data": self.brief})
+
+    def _check_period(self) -> None:
+        """The brief promises dates; if no query used them, withdraw the promise instead of mislabelling the numbers."""
+        period = (self.brief or {}).get("period")
+        queries = [q for q in self.sql if q.status == "ok" and q.sql]
+        if not period or not (period["start"] or period["end"]) or not queries:
+            return
+        missing = [q for q in queries if not briefs.mentions_period(q.sql, period)]
+        for q in missing:
+            q.assumptions.append(f"No date filter for {period['label'] or 'the period'} was found in {q.id}, so its figures may cover all dates")
+        if len(missing) == len(queries):
+            period["applied"] = False
+            self.assumptions = [a for a in self.assumptions if not a.startswith("No period was given")]
+
+    def _clarify_form(self, plan: Plan) -> None:
+        """Ask for missing details with inputs instead of prose, when the planner described them properly."""
+        if not self.scope.generate_ui or not plan.form:
+            return
+        form = genui.make_form("A few details", plan.form)
+        if form:
+            self.ui = [form]
+            self.emit({"type": "artifact", "kind": "ui", "data": self.ui})
+
     def _plan(self, question: str, history: list[dict]) -> Plan:
         tools = []
         if self.scope.connections:
-            tools.append("Databases:\n" + "\n".join(f"- id={c['id']} name={c['name']}: {c['description']}" for c in self.scope.connections))
+            tools.append("Databases:\n" + "\n".join(f"- id={c['id']} name={c['name']}: {c['description']}\n{c.get('catalog', '')}" for c in self.scope.connections))
         else:
             tools.append("Databases: none available")
-        tools.append("Documents: available" if self.scope.docs_enabled and self.scope.has_documents else "Documents: none available")
+        titles = "; ".join(self.scope.document_titles)
+        tools.append(f"Documents: available{f' ({titles})' if titles else ''}" if self.scope.docs_enabled and self.scope.has_documents
+                     else "Documents: none available")
         tools.append("Web research: available" if self.scope.web_enabled else "Web research: NOT available (do not plan web tasks)")
-        convo = "\n".join(f"{m['role']}: {m['content'][:600]}" for m in history[-6:])
-        user = f"Available tools:\n{chr(10).join(tools)}\n\nConversation so far:\n{convo or '(none)'}\n\nLatest user message:\n{question}"
+        convo = "\n".join(f"{m['role']}: {m['content'][:600]}{m.get('note', '')}" for m in history[-6:])
+        user = f"TODAY: {dt.date.today().isoformat()}\n\nAvailable tools:\n{chr(10).join(tools)}\n\nConversation so far:\n{convo or '(none)'}\n\nLatest user message:\n{question}"
         return self.gw.structured(self.ctx, "plan", prompts.PLANNER, [{"role": "user", "content": user}], Plan,
                                   prompt_version=prompts.PLANNER_V)
 
@@ -228,7 +278,7 @@ class Orchestrator:
         allowed_conn = {c["id"] for c in self.scope.connections}
         out = []
         for t in tasks:
-            if t.tool == "sql":
+            if t.tool in ("sql", "schema"):
                 if not self.scope.connections:
                     self.limitations.append("No database is available to you for part of this question.")
                     continue
@@ -251,7 +301,7 @@ class Orchestrator:
         sql_n = doc_n = web_n = 0
         jobs = []
         for t in tasks:
-            if t.tool == "sql":
+            if t.tool in ("sql", "schema"):
                 sql_n += 1
                 jobs.append(("sql", f"Q{sql_n}", t))
             elif t.tool == "docs":
@@ -281,8 +331,12 @@ class Orchestrator:
             try:
                 with session_scope() as db:
                     conn = db.get(Connection, uuid.UUID(t.connection_id))
-                    hist = [{"role": h["role"], "content": h["content"]} for h in history[-4:]]
-                    out = run_sql_task(db, self.gw, self.ctx, conn, t.question, tid, hist)
+                    if t.tool == "schema":
+                        out = self._list_schema(db, conn, t.question, tid)
+                    else:
+                        hist = [{"role": h["role"], "content": h["content"]} for h in history[-4:]]
+                        out = run_sql_task(db, self.gw, self.ctx, conn, t.question + briefs.default_period_note(self.brief), tid, hist)
+                        out.question = t.question
             except (Cancelled, NoModelConfigured):
                 raise
             except GatewayError as e:
@@ -331,6 +385,17 @@ class Orchestrator:
             self._record_tool("web", label, {"query": t.question}, {"urls": [w.url for w in self.web]}, status,
                               int((time.perf_counter() - start) * 1000),
                               error_code="search_error" if status == "error" else None)
+
+    @staticmethod
+    def _list_schema(db, conn: Connection, question: str, tid: str) -> SQLOutcome:
+        """Tables and columns come from the stored snapshot; no query is sent to the customer database."""
+        out = SQLOutcome(id=tid, question=question, connection_id=str(conn.id), connection_name=conn.name)
+        rows = [[t["name"], t["rows"], ", ".join(t["columns"])] for t in briefs.permitted_tables(db, conn)]
+        if not rows:
+            out.status, out.error, out.error_code = "error", "This data source has no schema yet. Refresh its metadata first.", "no_schema"
+            return out
+        out.status, out.columns, out.rows, out.row_count = "ok", ["table", "approx_rows", "columns"], rows, len(rows)
+        return out
 
     def _corrective_retrieve(self, question: str) -> tuple[list[Hit], str]:
         """Retrieve -> grade relevance -> (rewrite & retry once) -> keep only relevant."""
@@ -402,9 +467,11 @@ class Orchestrator:
         return "\n\n".join(parts)
 
     def _synthesize(self, question: str, history: list[dict], intent: str, visual: bool = False) -> dict:
+        self._check_period()
         self.step("answer", "Writing answer")
         convo = [{"role": m["role"], "content": m["content"][:1500]} for m in history[-4:]]
-        user = f"Evidence:\n{self._evidence_text()}\n\nQuestion: {question}"
+        read_as = f"How the question was understood: {briefs.describe(self.brief)}\n\n" if self.brief else ""
+        user = f"{read_as}Evidence:\n{self._evidence_text()}\n\nQuestion: {question}"
         first = {"t": None}
 
         def on_text(t: str):
@@ -566,6 +633,7 @@ class Orchestrator:
             "sql": [q.to_payload() for q in self.sql],
             "analysis": self.analysis,
             "ui": self.ui,
+            "brief": self.brief,
             "citations": [
                 {"id": f"D{i}", "document_id": h.document_id, "title": h.document_title, "page": h.page,
                  "section": h.section, "snippet": h.text[:700], "chunk_id": h.chunk_id}

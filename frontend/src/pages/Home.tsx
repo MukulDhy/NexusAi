@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { ArrowRight, BookOpen, Database, FileText, Globe, LayoutDashboard, MessageSquare, Plus, Send, Sparkles } from "lucide-react";
+import { ArrowRight, BookOpen, Database, FileText, Globe, LayoutDashboard, ListChecks, MessageSquare, Plus, Send, Sparkles } from "lucide-react";
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { KindTile } from "../components/ConnectionForm";
@@ -8,10 +8,23 @@ import { Skeleton, StatusBadge } from "../components/ui";
 import { api, fmtDate } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-const STARTERS: { group: string; icon: any; items: string[] }[] = [
+const DEMO_STARTERS: { group: string; icon: any; items: string[] }[] = [
   { group: "Talk to your database", icon: Database, items: ["What was total revenue by category in Q3 2026 compared with Q2?", "Show monthly orders for 2026 as a line chart"] },
   { group: "Talk to your policies", icon: BookOpen, items: ["What does our refund policy say about electronics?", "What are the stock-out remedies in the Voltline supplier agreement?"] },
   { group: "Connect the dots", icon: Sparkles, items: ["Why did Electronics revenue fall in Q3 2026?", "Which products have the highest return rate, and what does the policy say about them?"] },
+];
+
+const STARTERS: { group: string; icon: any; items: string[] }[] = [
+  { group: "Talk to your database", icon: Database, items: ["What tables do I have and what is in them?", "Who are the top sellers this year?"] },
+  { group: "Talk to your documents", icon: BookOpen, items: ["Summarise the main points of my documents", "What do my documents say about payment terms?"] },
+  { group: "See it", icon: Sparkles, items: ["Show sales by month as a chart", "Draw a flowchart of our order process"] },
+];
+
+const HOW: { icon: any; title: string; text: string; to: string; action: string; feature: string; perm: string }[] = [
+  { icon: Database, title: "1. Connect your databases", text: "PostgreSQL, MySQL, SQL Server or MongoDB, as many as you need. Access is read-only.", to: "/app/sources", action: "Manage databases", feature: "data_connections", perm: "content.view" },
+  { icon: ListChecks, title: "2. Choose what it may read", text: "Pick the schemas when you connect, then allow or hide single tables and columns under Access.", to: "/app/sources", action: "Choose schemas", feature: "data_connections", perm: "connections.manage" },
+  { icon: BookOpen, title: "3. Add documents", text: "Policies, contracts and reports as PDF, Word, Excel, CSV or text.", to: "/app/documents", action: "Open documents", feature: "documents", perm: "content.view" },
+  { icon: MessageSquare, title: "4. Ask in your own words", text: "It works out what you mean, shows the period and metric it used, and answers with numbers, charts and sources.", to: "/app/chat", action: "Start a chat", feature: "chat", perm: "chat.use" },
 ];
 
 export default function Home() {
@@ -42,7 +55,7 @@ export default function Home() {
         <div className="relative">
           <div className="text-sm text-white/80">{greet}, {me?.user.full_name.split(" ")[0]}</div>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">Talk to {org?.name || "your organization"}</h1>
-          <p className="mt-1 text-sm text-white/80">Ask about your data and your policies. Every answer comes with the query and sources behind it.</p>
+          <p className="mt-1 text-sm text-white/80">Ask about your databases and documents in plain language. Every answer shows the period, query and sources behind it.</p>
           {chatOn && (
             <form onSubmit={submit} className="mt-6 rounded-2xl bg-surface p-2 text-slate-800 shadow-lg">
               <textarea aria-label="Ask a question" rows={2} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
@@ -70,9 +83,23 @@ export default function Home() {
         </div>
       </section>
 
+      <section aria-label="What NexusAI does" className="mt-6">
+        <h2 className="text-lg font-semibold text-slate-900">What NexusAI does</h2>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {HOW.filter((h) => feature(h.feature) && can(h.perm)).map((h) => (
+            <Link key={h.title} to={h.to} className="card-hover flex flex-col rounded-2xl border border-slate-200 bg-surface p-4 hover:border-brand-500">
+              <h.icon className="h-5 w-5 text-brand-500" />
+              <span className="mt-3 text-sm font-semibold text-slate-900">{h.title}</span>
+              <span className="mt-1 flex-1 text-sm text-slate-600">{h.text}</span>
+              <span className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-600">{h.action} <ArrowRight className="h-3 w-3" /></span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
       {chatOn && (
         <section className="mt-6 grid gap-4 md:grid-cols-3">
-          {STARTERS.map((g) => (
+          {(active.some((c) => c.is_demo) ? DEMO_STARTERS : STARTERS).map((g) => (
             <div key={g.group} className="rounded-2xl border border-slate-200 bg-surface p-4">
               <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-800"><g.icon className="h-4 w-4 text-brand-500" />{g.group}</div>
               <div className="space-y-1.5">

@@ -1,10 +1,9 @@
 # NexusAI
 
-> **Chat-only branch.** Only the chat, your AI key and the demo data are on. Every other module is switched off in [backend/config/features.json](backend/config/features.json) and has no route in the web app; its code is still here.
+> **What is switched on in this branch:** home, database connections with schema selection, documents, chat and your AI key. Dashboards, reports, automations, research, approvals, team, billing and audit pages are off in [backend/config/features.json](backend/config/features.json); set one to `true` and its page and menu entry come back.
 >
-> - **Generated UI:** ask for a chart, diagram, timeline, table, comparison, checklist or form and it is drawn under the answer. The model returns data for known blocks ([backend/app/ai/genui.py](backend/app/ai/genui.py)), the server validates it, and [GenUI.tsx](frontend/src/components/GenUI.tsx) renders it.
-> - **Figures:** charts of database results use the executed rows. Figures the AI calculated or estimated are labelled.
-> - **API modules back on:** `NEXUS_FEATURES_FILE=config/features.full.json` (run from `backend/`). Their pages also need their routes restored in `frontend/src/App.tsx` and the navigation in `Layout.tsx`, both on `master`.
+> - **Understanding the question:** before querying, the planner reads the permitted tables, metrics and document titles and returns a brief ([backend/app/ai/brief.py](backend/app/ai/brief.py)). If time matters and no period was given, the answer covers 1 January to today and says so. **Adjust** under the brief changes the period, split or filters.
+> - **Generated UI:** charts, diagrams, tables, timelines, checklists and input forms are drawn under the answer. The model returns data for known blocks ([backend/app/ai/genui.py](backend/app/ai/genui.py)), the server validates it, and [GenUI.tsx](frontend/src/components/GenUI.tsx) renders it. Charts of database results use the executed rows; figures the AI estimated are labelled.
 >
 > The rest of this README describes the full product.
 

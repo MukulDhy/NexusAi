@@ -1,6 +1,6 @@
 {
   "chat": true,
-  "documents": false,
+  "documents": true,
   "research": false,
   "dashboards": false,
   "reports": false,
@@ -11,11 +11,11 @@
   "billing": false,
   "team_invites": false,
   "personal_ai_keys": true,
-  "data_connections": false,
-  "connector.postgres": false,
-  "connector.mysql": false,
-  "connector.mssql": false,
-  "connector.mongodb": false,
+  "data_connections": true,
+  "connector.postgres": true,
+  "connector.mysql": true,
+  "connector.mssql": true,
+  "connector.mongodb": true,
   "demo_data": true,
-  "exports": false
+  "exports": true
 }

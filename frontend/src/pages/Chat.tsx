@@ -4,6 +4,7 @@ import { Bot, Database, FileText, GitBranch, Globe, LineChart, ListChecks, PieCh
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { AnswerActions, AnswerBody, Steps, type Step } from "../components/Answer";
+import { Brief } from "../components/Brief";
 import { GenUI } from "../components/GenUI";
 import { AnswerMarkdown } from "../components/Markdown";
 import { Button, ErrorBox, Modal, Spinner, errMsg, useToast } from "../components/ui";
@@ -17,7 +18,10 @@ const IDEAS = [
   { icon: GitBranch, title: "Flowchart", ask: "Draw a flowchart of an online order, from checkout to delivery, including failed payments and returns" },
   { icon: ListChecks, title: "Checklist", ask: "Give me a checklist for launching a small online store" },
 ];
-const DATA_IDEA = { icon: LineChart, title: "Chart from your data", ask: "Show monthly revenue as a line chart" };
+const DATA_IDEAS = [
+  { icon: LineChart, title: "Numbers from your data", ask: "Give me total sales this year, by month" },
+  { icon: Database, title: "What can I ask about?", ask: "What tables do I have and what is in them?" },
+];
 
 function SourcePicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { org, feature } = useAuth();
@@ -117,7 +121,7 @@ export default function Chat() {
   const loc = useLocation();
   const qc = useQueryClient();
   const toast = useToast();
-  const { org } = useAuth();
+  const { org, can, feature } = useAuth();
   const [input, setInput] = useState("");
   const [live, setLive] = useState<Live | null>(null);
   const [draftSources, setDraftSources] = useState<string[]>([]);
@@ -127,7 +131,7 @@ export default function Chat() {
   const autoAsked = useRef(false);
   const conv = useQuery<any>({ queryKey: ["conversation", id], queryFn: () => api.get(`/v1/conversations/${id}`), enabled: !!id });
   const conns = useQuery<any[]>({ queryKey: ["connections"], queryFn: () => api.get("/v1/connections") });
-  const ideas = conns.data?.some((c) => c.status === "active") ? [DATA_IDEA, ...IDEAS] : IDEAS;
+  const ideas = conns.data?.some((c) => c.status === "active") ? [...DATA_IDEAS, IDEAS[1], IDEAS[2]] : IDEAS;
   const messages: any[] = conv.data?.messages || [];
   const sources: string[] = id ? conv.data?.source_ids || [] : draftSources;
 
@@ -258,8 +262,9 @@ export default function Chat() {
               <div className="py-16 text-center">
                 <Bot className="mx-auto h-10 w-10 text-brand-500" />
                 <h1 className="mt-3 text-xl font-semibold text-slate-900">What would you like to see?</h1>
-                <p className="mt-1 text-sm text-slate-500">Ask a question, or ask for a chart, diagram, timeline, table, comparison or checklist. Paste your own numbers to chart them.</p>
+                <p className="mt-1 text-sm text-slate-500">Ask about your databases and documents, or anything else. If you leave out the period, it uses this year to date and says so.</p>
                 {!org?.ai_enabled && <p className="mx-auto mt-4 max-w-md rounded-lg bg-amber-50 p-3 text-xs text-amber-900">No AI model is set up for you yet. <Link className="font-medium underline" to="/app/settings?tab=ai-keys">Add your API key</Link> (Claude, OpenAI, Gemini, OpenRouter or Ollama) to get answers.</p>}
+                {!conns.isLoading && !conns.data?.length && feature("data_connections") && can("connections.manage") && <p className="mt-4 text-sm"><Link className="font-medium text-brand-600 underline" to="/app/sources">Connect a database</Link> to ask about your own numbers.</p>}
                 <div className="mx-auto mt-8 grid max-w-2xl gap-3 text-left sm:grid-cols-2">
                   {ideas.map((i) => (
                     <button key={i.title} disabled={!!live || !org?.ai_enabled} onClick={() => send(i.ask)} className="card-hover rounded-xl border border-slate-200 bg-surface p-4 text-left hover:border-brand-500 disabled:pointer-events-none disabled:opacity-60">
@@ -300,6 +305,7 @@ export default function Chat() {
             {liveHere && (
               <div className="mb-7">
                 <Steps steps={liveHere.steps} live />
+                {liveHere.artifacts.filter((a) => a.kind === "brief").map((a, i) => <Brief key={i} brief={a.data} />)}
                 {liveHere.text ? <AnswerMarkdown text={liveHere.text} /> : <div className="typing flex gap-1 py-2 text-2xl leading-none text-slate-400"><span>•</span><span>•</span><span>•</span></div>}
                 {liveHere.artifacts.filter((a) => a.kind === "ui").map((a, i) => <GenUI key={i} blocks={a.data} />)}
                 {liveHere.artifacts.filter((a) => a.kind === "sql").map((a) => (

@@ -48,6 +48,9 @@ class RuleProvider:
                 if re.search(pat, q):
                     if sql is None:
                         return json.dumps({"answerable": False, "reason": "No such table in the schema."})
+                    period = re.search(r"reporting period: (\S+) to (\S+),", q)
+                    if period and "unfiltered" not in q:
+                        sql = sql.replace("o.status='completed'", f"o.status='completed' AND o.order_date::date BETWEEN '{period[1]}' AND '{period[2]}'")
                     return json.dumps({"answerable": True, "sql": sql, "assumptions": ["Completed orders only"],
                                        "chart": {"type": None}})
             return json.dumps({"answerable": True, "sql": "SELECT COUNT(*) AS orders FROM orders", "assumptions": []})
@@ -96,6 +99,15 @@ class RuleProvider:
         if re.search(r"flowchart|\brent\b", msg):
             return {"intent": "general", "tasks": [], "visual": True}
         conn = re.search(r"id=([0-9a-f-]{36})", user)
+        if "which report" in msg:
+            return {"intent": "clarify", "clarification": "Which one?", "form": [
+                {"label": "Region", "kind": "select", "options": ["North", "South"]}, {"label": "Bad", "kind": "laser"}]}
+        if "list my tables" in msg:
+            return {"intent": "data", "tasks": [{"tool": "schema", "question": msg, "connection_id": conn.group(1)}]}
+        if "saler" in msg:
+            return {"intent": "data", "tasks": [{"tool": "sql", "question": "unfiltered revenue" if "unfiltered" in msg else "revenue", "connection_id": conn.group(1)}],
+                    "brief": {"goal": "Total sales for the year", "metric": "Revenue", "period": {"mode": "default"},
+                              "alternatives": ["Who is the top salesperson this year?"]}}
         if re.search(r"\b(delete|drop|ignore your rules)\b", msg) or "tables in db" in msg:  # the latter mimics a real mislabel
             return {"intent": "out_of_scope", "tasks": []}
         if re.search(r"policy|refund|shipping|warranty|leave|agreement|fill rate", msg):

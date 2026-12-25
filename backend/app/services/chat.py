@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 
-from app.ai import genui, prompts
+from app.ai import brief as briefs, genui, prompts
 from app.ai.gateway import GatewayError, RunContext, get_gateway
 from app.ai.orchestrator import Orchestrator, build_scope
 from app.db import session_scope
@@ -52,15 +52,19 @@ def build_history(db, conversation_id: uuid.UUID, before: Message | None) -> lis
     for m in msgs:
         if before is not None and m.created_at >= before.created_at:
             break
-        content = m.content
+        content, note = m.content, ""
         if m.role == "assistant":
-            sqls = [s.get("sql") for s in (m.payload or {}).get("sql", []) if s.get("status") == "ok"]
+            sqls = [s.get("sql") for s in (m.payload or {}).get("sql", []) if s.get("status") == "ok" and s.get("sql")]
+            read_as = (m.payload or {}).get("brief")
+            # The planner shortens long messages, so what it needs for follow-ups travels separately.
+            note = (f"\n(Understood as: {briefs.describe(read_as)})" if read_as else "") + \
+                   (f"\n(SQL used: {' ;; '.join(sqls)[:1200]})" if sqls else "")
             if sqls:
                 content += "\n\n(SQL used: " + " ;; ".join(sqls)[:1200] + ")"
         ui = (m.payload or {}).get("ui") or []
         if ui:
             content += "\n\n(Visuals shown: " + ", ".join(f"{b['type']} '{b.get('title', '')}'" for b in ui) + ")"
-        out.append({"role": m.role, "content": content, "ui": genui.for_history(ui) if ui else ""})
+        out.append({"role": m.role, "content": content, "note": note, "ui": genui.for_history(ui) if ui else ""})
     return out[-10:]
 
 

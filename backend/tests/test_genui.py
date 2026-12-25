@@ -1,4 +1,4 @@
-"""Generated visuals in chat, and the chat-only feature configuration."""
+"""Generated visuals in chat, and the shipped feature configuration."""
 
 import json
 
@@ -92,14 +92,18 @@ def test_diagram_source_is_restricted():
     assert genui.clean_mermaid('%%{init: {"securityLevel":"loose"}}%%\nmindmap\n  root') == "mindmap\n  root"
 
 
-def test_shipped_configuration_is_chat_only(owner_with_org, monkeypatch):
+def test_shipped_configuration_has_chat_databases_and_documents(owner_with_org, monkeypatch):
     shipped = json.loads((BACKEND_DIR / "config" / "features.json").read_text())
     assert set(shipped) == set(REGISTRY)
-    assert {k for k, on in shipped.items() if on} == {"chat", "personal_ai_keys", "demo_data"}
+    assert {k for k, on in shipped.items() if on} == {
+        "chat", "documents", "data_connections", "connector.postgres", "connector.mysql", "connector.mssql",
+        "connector.mongodb", "personal_ai_keys", "demo_data", "exports"}
     api = owner_with_org(demo=True)
     monkeypatch.setenv("NEXUS_FEATURES_FILE", str(BACKEND_DIR / "config" / "features.json"))
-    for url in ("/v1/dashboards", "/v1/reports", "/v1/documents", "/v1/automations", "/v1/approvals", "/v1/audit"):
+    for url in ("/v1/dashboards", "/v1/reports", "/v1/automations", "/v1/approvals", "/v1/audit"):
         assert api.get(url, 403).json()["code"] == "feature_disabled"
+    api.get("/v1/documents")
+    assert len(api.get("/v1/connections/kinds").json()) == 4
     done, _ = _ask(api, _conv(api), "Show products per category as a pie chart")
     assert done["payload"]["ui"][0]["spec"]["type"] == "pie"
 

@@ -75,7 +75,7 @@ Tests use a deterministic fake model, so they need no key and no network. The 3 
 | Can't connect to a cloud database | Allow your server's IP in the provider's network settings (for example Atlas Network Access). |
 | "No AI model is set up for you yet" | Add your key under Settings → AI keys. |
 | Answer says the workspace has no data | Connect a source or upload documents, or create a workspace with demo data. |
-| Free plan limit (1 connection) | Upgrade the plan under Billing. |
+| Free plan limit (10 connections) | Delete an unused source, or upgrade the plan under Billing. |
 | Database won't start | Check Docker is running and port 55432 is free. |
 | Emails don't arrive | In development they are only shown in Settings → Dev mailbox. |
 | "... is turned off by the platform administrator" (403 `feature_disabled`) | A feature switch is off. A workspace admin can check the Admin console. A platform admin can change platform switches. |

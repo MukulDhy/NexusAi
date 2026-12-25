@@ -19,17 +19,17 @@ from app.models import Automation, Connection, Document, Invitation, Membership,
 PLANS: dict[str, dict] = {
     "free": {
         "name": "Free", "price_cents": 0,
-        "limits": {"members": 3, "connections": 1, "storage_mb": 50, "ai_requests": 300,
+        "limits": {"members": 3, "connections": 10, "storage_mb": 50, "ai_requests": 300,
                    "reports": 10, "automations": 0, "research": 10, "monthly_budget_usd": 5},
     },
     "team": {
         "name": "Team", "price_cents": 4900,
-        "limits": {"members": 15, "connections": 5, "storage_mb": 2000, "ai_requests": 5000,
+        "limits": {"members": 15, "connections": 25, "storage_mb": 2000, "ai_requests": 5000,
                    "reports": 200, "automations": 10, "research": 200, "monthly_budget_usd": 100},
     },
     "business": {
         "name": "Business", "price_cents": 19900,
-        "limits": {"members": 100, "connections": 25, "storage_mb": 20000, "ai_requests": 50000,
+        "limits": {"members": 100, "connections": 100, "storage_mb": 20000, "ai_requests": 50000,
                    "reports": 2000, "automations": 100, "research": 2000, "monthly_budget_usd": 1000},
     },
 }
