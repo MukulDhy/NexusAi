@@ -10,6 +10,7 @@ import { AnswerMarkdown } from "../components/Markdown";
 import { Button, ErrorBox, Modal, Spinner, errMsg, useToast } from "../components/ui";
 import { api, streamPost, type StreamEvent } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { devlog, useDevlog } from "../lib/devlog";
 
 type Live = { convId: string; runId?: string; steps: Step[]; text: string; artifacts: any[]; question: string; error?: string };
 
@@ -62,6 +63,7 @@ function SourcePicker({ value, onChange }: { value: string[]; onChange: (v: stri
 }
 
 function ConversationList({ activeId }: { activeId?: string }) {
+  const { open: devOpen } = useDevlog();
   const [q, setQ] = useState("");
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -89,7 +91,7 @@ function ConversationList({ activeId }: { activeId?: string }) {
     }
   };
   return (
-    <div className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-surface md:flex">
+    <div className={clsx("hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-surface", devOpen ? "2xl:flex" : "md:flex")}>
       <div className="space-y-2 p-3">
         <Button className="w-full" onClick={() => nav("/app/chat")}><Plus className="h-4 w-4" /> New conversation</Button>
         <div className="relative">
@@ -149,8 +151,12 @@ export default function Chat() {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setLive({ convId, steps: [], text: "", artifacts: [], question });
+    devlog.startRun();
+    let messageId: string | undefined;
     try {
       await streamPost(url, body, (e: StreamEvent) => {
+        if (e.type === "trace") return devlog.entry(e.entry);
+        if (e.type === "done") messageId = e.message_id;
         setLive((prev) => {
           if (!prev) return prev;
           if (e.type === "run") return { ...prev, runId: e.run_id };
@@ -170,6 +176,7 @@ export default function Chat() {
       if (e?.name !== "AbortError") toast(errMsg(e), "error");
     } finally {
       abortRef.current = null;
+      devlog.endRun(messageId);
       await qc.invalidateQueries({ queryKey: ["conversation", convId] });
       qc.invalidateQueries({ queryKey: ["conversations"] });
       setLive(null);
@@ -249,6 +256,10 @@ export default function Chat() {
   };
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
+  // The developer panel follows the newest answer of the open conversation; a click on an older answer overrides it.
+  useEffect(() => {
+    if (!live && id && lastAssistant) devlog.show(lastAssistant.id);
+  }, [id, lastAssistant?.id, !live]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex h-full">

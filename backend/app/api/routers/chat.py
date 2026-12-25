@@ -10,7 +10,8 @@ from sqlalchemy import delete, or_, select
 from app.api.deps import DB, Tenant, get_owned, require, TenantContext
 from app.features import feature_gate
 from app.api.errors import AppError, NotFound
-from app.models import Conversation, Message, Run
+from app.ai.trace import from_saved
+from app.models import Conversation, Message, ModelCall, Run
 from app.security.rbac import Perm
 from app.services.chat import Caller, request_cancel, stream_answer
 from app.services.plans import check_quota
@@ -159,6 +160,19 @@ def feedback(msg_id: uuid.UUID, body: FeedbackIn, db: DB, t: TenantContext = req
     m.feedback = body.value or None
     m.feedback_comment = body.comment
     return {"ok": True}
+
+
+@router.get("/messages/{msg_id}/trace", dependencies=[feature_gate("developer_panel")])
+def message_trace(msg_id: uuid.UUID, db: DB, t: TenantContext = require(Perm.AI_CONFIGURE)):
+    """What happened behind one of the caller's own answers. `partial` when it was answered without tracing."""
+    m = get_owned(db, Message, msg_id, t)
+    _own_conv(db, t, m.conversation_id)
+    if m.trace is not None:
+        return {"entries": m.trace, "partial": False}
+    run = db.get(Run, m.run_id) if m.run_id else None
+    calls = db.scalars(select(ModelCall).where(ModelCall.org_id == t.org_id, ModelCall.run_id == run.id)
+                       .order_by(ModelCall.created_at)).all() if run else []
+    return {"entries": from_saved(m.payload or {}, calls, run.started_at if run else None), "partial": True}
 
 
 @router.get("/messages/{msg_id}/export", response_class=PlainTextResponse, dependencies=[feature_gate("exports")])

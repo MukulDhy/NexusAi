@@ -27,6 +27,7 @@ from typing import Protocol, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from app.ai.trace import Trace
 from app.config import get_settings
 
 log = logging.getLogger("nexus.gateway")
@@ -361,6 +362,7 @@ class RunContext:
     cost_usd: float = 0.0
     model_calls: int = 0
     max_model_calls: int = 16  # execution budget per run
+    trace: Trace = field(default_factory=Trace)  # records nothing unless the caller turns it on
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _route: object = None  # UserRoute | False (looked up, none) | None (not looked up yet)
 
@@ -494,13 +496,22 @@ class Gateway:
                     attempts.append((self.providers[p2], m2, fb))
         last: GatewayError | None = None
         for i, (p, m, label) in enumerate(attempts):
+            tid = ctx.trace.start("ai", f"{task} → {label}", {
+                "task": task, "model": label, "prompt_version": prompt_version, "max_tokens": max_tokens, "effort": effort,
+                "json": json_mode, "system": system, "messages": messages})
             try:
                 res = p.complete(m, system, messages, max_tokens=max_tokens, effort=effort,
                                  json_mode=json_mode, on_text=on_text, cancel=ctx.cancel)
                 self._meter(ctx, task, res, prompt_version, ok=True)
+                ctx.trace.end(tid, {"text": res.text, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out,
+                                    "cost_usd": round(res.cost_usd, 6), "first_token_ms": res.ttft_ms, "stop_reason": res.stop_reason})
                 return res
+            except Cancelled:
+                ctx.trace.end(tid, status="cancelled")
+                raise
             except GatewayError as e:
                 last = e
+                ctx.trace.end(tid, {"error": str(e), "will_retry": e.transient and i + 1 < len(attempts)}, "error")
                 self._meter(ctx, task, LLMResult("", p.name, m), prompt_version, ok=False, error=str(e))
                 if not e.transient:
                     raise
@@ -531,6 +542,8 @@ class Gateway:
             try:
                 return schema.model_validate(_extract_json(res.text))
             except (ValueError, ValidationError) as e:
+                ctx.trace.add("step", "Model reply did not match the expected format" + ("" if attempt else ", asking again"),
+                              response={"error": str(e)[:2000]}, status="error")
                 if attempt == 1:
                     raise GatewayError("The model returned an invalid structured response.") from e
                 msgs = msgs + [

@@ -93,6 +93,7 @@ Details in [chapter 8](08-admin-console-and-feature-switches.md).
 | `POST /conversations/{id}/regenerate` | `chat.use` | Re-run the last question |
 | `POST /runs/{run_id}/cancel` | `chat.use` | Cancel a run |
 | `POST /messages/{msg_id}/feedback` | `chat.use` | Thumbs up or down |
+| `GET /messages/{msg_id}/trace` | `ai.configure` + feature `developer_panel`, own answers only | Prompts, SQL, results and log lines behind an answer; `partial` is true for answers that were not traced, which show only saved steps, usage and queries |
 | `GET /messages/{msg_id}/export` | `chat.use` + feature `exports` | Export an answer as text |
 
 ## Documents (`/v1/documents`, feature `documents`)

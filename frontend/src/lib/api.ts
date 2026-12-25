@@ -1,5 +1,7 @@
 // Typed fetch wrapper. Session is an HttpOnly cookie; mutating requests carry the CSRF header.
 
+import { devlog } from "./devlog";
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -14,6 +16,21 @@ export class ApiError extends Error {
   }
 }
 
+export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** fetch() that also records the call for the developer panel. */
+async function tracked(method: string, url: string, init: RequestInit, sent?: unknown) {
+  const id = devlog.begin(method, url, sent);
+  try {
+    const res = await fetch(url, { method, credentials: "same-origin", ...init });
+    const requestId = res.headers.get("x-request-id") || undefined;
+    return { res, done: (response?: unknown) => devlog.finish(id, url, { status: res.status, requestId, response }) };
+  } catch (e) {
+    devlog.finish(id, url, { error: errText(e) });
+    throw e;
+  }
+}
+
 async function request<T>(method: string, url: string, body?: unknown, opts: { form?: FormData; raw?: boolean } = {}): Promise<T> {
   const headers: Record<string, string> = { "X-Requested-With": "nexus" };
   let payload: BodyInit | undefined;
@@ -22,18 +39,21 @@ async function request<T>(method: string, url: string, body?: unknown, opts: { f
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
-  const res = await fetch(url, { method, headers, body: payload, credentials: "same-origin" });
+  const { res, done } = await tracked(method, url, { headers, body: payload }, opts.form ? "(file upload)" : body);
   if (!res.ok) {
     let data: any = null;
     try { data = await res.json(); } catch { /* not json */ }
+    done(data);
     if (res.status === 401 && !url.startsWith("/v1/auth/login") && !location.pathname.startsWith("/login")) {
       window.dispatchEvent(new CustomEvent("nexus:unauthorized"));
     }
     throw new ApiError(res.status, data);
   }
-  if (opts.raw) return res as unknown as T;
+  if (opts.raw) { done(); return res as unknown as T; }
   const ct = res.headers.get("content-type") || "";
-  return (ct.includes("application/json") ? res.json() : res.text()) as Promise<T>;
+  const data = await (ct.includes("application/json") ? res.json() : res.text());
+  done(data);
+  return data as T;
 }
 
 export const api = {
@@ -47,7 +67,8 @@ export const api = {
 
 /** Download a file from an authenticated endpoint. */
 export async function download(url: string, filename: string) {
-  const res = await fetch(url, { credentials: "same-origin" });
+  const { res, done } = await tracked("GET", url, {});
+  done("(file download)");
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null));
   const blob = await res.blob();
   const a = document.createElement("a");
@@ -62,35 +83,47 @@ export type StreamEvent =
   | { type: "step"; id: string; label: string; status: string; detail?: string; duration_ms?: number }
   | { type: "token"; text: string }
   | { type: "artifact"; kind: string; data: any }
+  | { type: "trace"; entry: any }
   | { type: "done"; message_id: string; content: string; payload: any };
 
 /** POST that returns Server-Sent Events; calls onEvent per event. Abortable. */
 export async function streamPost(url: string, body: unknown, onEvent: (e: StreamEvent) => void, signal?: AbortSignal) {
-  const res = await fetch(url, {
-    method: "POST",
+  const { res, done: record } = await tracked("POST", url, {
     headers: { "Content-Type": "application/json", "X-Requested-With": "nexus" },
     body: JSON.stringify(body ?? {}),
-    credentials: "same-origin",
     signal,
-  });
+  }, body);
   if (!res.ok || !res.body) {
-    throw new ApiError(res.status, await res.json().catch(() => null));
+    const data = await res.json().catch(() => null);
+    record(data);
+    throw new ApiError(res.status, data);
   }
+  // The panel shows what the stream contained: how many events of each type, and the final one in full.
+  const events: Record<string, number> = {};
+  let final: unknown;
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    let idx;
-    while ((idx = buf.indexOf("\n\n")) >= 0) {
-      const chunk = buf.slice(0, idx);
-      buf = buf.slice(idx + 2);
-      for (const line of chunk.split("\n")) {
-        if (line.startsWith("data: ")) onEvent(JSON.parse(line.slice(6)));
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        for (const line of chunk.split("\n")) {
+          if (!line.startsWith("data: ")) continue;
+          const e: StreamEvent = JSON.parse(line.slice(6));
+          events[e.type] = (events[e.type] || 0) + 1;
+          if (e.type === "done") final = e;
+          onEvent(e);
+        }
       }
     }
+  } finally {
+    record({ stream_events: events, final });
   }
 }
 

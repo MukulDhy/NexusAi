@@ -315,6 +315,8 @@ class Message(Base):
     # suggestions, status. See app.ai.orchestrator.AnswerPayload.
     payload: Mapped[dict] = mapped_column(JSONB, default=dict)
     run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # Developer trace (app.ai.trace): large, so only loaded when asked for. Deleted with the message.
+    trace: Mapped[list | None] = mapped_column(JSONB, nullable=True, deferred=True)
     feedback: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1 | -1
     feedback_comment: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = ts()

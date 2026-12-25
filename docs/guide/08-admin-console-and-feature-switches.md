@@ -49,6 +49,7 @@ On the **Platform features** tab, a row marked *Overridden (file: on/off)* diffe
   "audit_log": true,
   "billing": true,
   "team_invites": true,
+  "developer_panel": true,
   "personal_ai_keys": true,
   "data_connections": true,
   "connector.postgres": true,
@@ -90,6 +91,7 @@ Rules:
 | `audit_log` | Audit log viewer | `/v1/audit` (list, verify, export) and the Audit page. Events are always recorded |
 | `team_invites` | Team invitations | Sending invitations (`POST /v1/org/invitations`). Existing members, role changes and invitation acceptance still work |
 | `billing` | Billing & plans | `/v1/billing` and the Usage & billing page. Plan quotas are still enforced |
+| `developer_panel` | Developer panel | The Developer button and right-hand panel (owners and admins), `GET /v1/messages/{id}/trace`, and recording of traces |
 | `personal_ai_keys` | Personal AI keys | `/v1/me/ai-keys`, the Settings → AI keys tab, and the "Your AI key" wizard step |
 
 ## Caveats
@@ -97,6 +99,7 @@ Rules:
 - **`personal_ai_keys` off does not remove saved keys.** It hides the screen and blocks the key endpoints, but a key a user already saved is still used for their requests. To stop that, the user must delete the key.
 - **`demo_data` is platform-level.** A workspace override has no effect. A workspace is created before it has any overrides.
 - **`documents` off does not hide indexed content** from answers. It blocks managing documents. To stop answers from using documents, remove them.
+- **`developer_panel` stores more data.** While it is on, each question an owner or admin asks saves its prompts, SQL, up to 20 rows per query and log lines with the answer. They are deleted with the conversation. Switching it off stops recording and hides existing traces but does not delete them.
 - **`data_connections` / `connector.*` off blocks new sources only.** Sources that exist keep working.
 - **`research` also depends on setup.** Enabling it does not turn web research on by itself.
 - **A switch only removes access.** It never grants a role something its permissions don't allow.

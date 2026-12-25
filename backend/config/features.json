@@ -10,6 +10,7 @@
   "audit_log": false,
   "billing": false,
   "team_invites": false,
+  "developer_panel": true,
   "personal_ai_keys": true,
   "data_connections": true,
   "connector.postgres": true,

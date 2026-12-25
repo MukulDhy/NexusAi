@@ -33,6 +33,7 @@ from app.ai.retrieval import Hit, hybrid_search
 from app.ai.sql_agent import SQLOutcome, run_sql_task
 from app.db import session_scope
 from app.models import Document, Connection, ToolCall, utcnow
+from app.observability import current_request_id, set_request_id
 from app.security.rbac import role_can_access_source
 
 log = logging.getLogger("nexus.orchestrator")
@@ -207,6 +208,8 @@ class Orchestrator:
 
         self.step("sources", "Finding authorized data sources")
         tasks = self._authorize(plan.tasks)
+        self.ctx.trace.add("step", "Tasks allowed to run", {"planned": [t.model_dump() for t in plan.tasks]},
+                           {"allowed": [t.model_dump() for t in tasks], "limitations": self.limitations})
         self.step("sources", "Finding authorized data sources", "done",
                   f"{len(tasks)} task(s)" if tasks else "no authorized source")
         if not tasks:
@@ -235,6 +238,7 @@ class Orchestrator:
             self.brief = None
             return
         self.assumptions += self.brief["assumptions"]
+        self.ctx.trace.add("step", "How the question was read", response=self.brief)
         self.emit({"type": "artifact", "kind": "brief", "data": self.brief})
 
     def _check_period(self) -> None:
@@ -310,7 +314,8 @@ class Orchestrator:
             else:
                 web_n += 1
                 jobs.append(("web", f"web{web_n}", t))
-        with cf.ThreadPoolExecutor(max_workers=4) as pool:
+        # Pool threads do not inherit the request id, and log lines are matched to a question by it.
+        with cf.ThreadPoolExecutor(max_workers=4, initializer=set_request_id, initargs=(current_request_id(),)) as pool:
             futs = {pool.submit(self._run_task, kind, tid, t, history): (kind, tid) for kind, tid, t in jobs}
             for f in cf.as_completed(futs):
                 f.result()  # exceptions inside tasks are handled there, Cancelled propagates
@@ -333,6 +338,8 @@ class Orchestrator:
                     conn = db.get(Connection, uuid.UUID(t.connection_id))
                     if t.tool == "schema":
                         out = self._list_schema(db, conn, t.question, tid)
+                        self.ctx.trace.add("step", f"{tid} → saved schema of {conn.name} (no query sent)",
+                                           {"question": t.question}, {"tables": [r[0] for r in out.rows], "error": out.error or None})
                     else:
                         hist = [{"role": h["role"], "content": h["content"]} for h in history[-4:]]
                         out = run_sql_task(db, self.gw, self.ctx, conn, t.question + briefs.default_period_note(self.brief), tid, hist)
@@ -373,7 +380,9 @@ class Orchestrator:
                 with self._web_lock:
                     start_idx = self._web_next
                     self._web_next += 4  # run_research returns at most k=4 sources
+                wid = self.ctx.trace.start("web", "Web search", {"query": t.question})
                 sources = run_research(t.question, start_idx)
+                self.ctx.trace.end(wid, {"pages": [{"title": w.title, "url": w.url} for w in sources]})
                 self.web.extend(sources)
                 self.step(tid, label, "done" if sources else "failed", f"{len(sources)} sources")
                 status = "ok"
@@ -397,10 +406,17 @@ class Orchestrator:
         out.status, out.columns, out.rows, out.row_count = "ok", ["table", "approx_rows", "columns"], rows, len(rows)
         return out
 
+    def _search(self, query: str) -> list[Hit]:
+        tid = self.ctx.trace.start("docs", "Document search", {"query": query, "limit": 8})
+        with session_scope() as db:
+            hits = hybrid_search(db, self.scope.org_id, self.scope.role, query, k=8, document_ids=self.scope.document_ids)
+        self.ctx.trace.end(tid, {"passages": [{"document": h.document_title, "section": h.section, "page": h.page, "text": h.text[:500]}
+                                              for h in hits]})
+        return hits
+
     def _corrective_retrieve(self, question: str) -> tuple[list[Hit], str]:
         """Retrieve -> grade relevance -> (rewrite & retry once) -> keep only relevant."""
-        with session_scope() as db:
-            hits = hybrid_search(db, self.scope.org_id, self.scope.role, question, k=8, document_ids=self.scope.document_ids)
+        hits = self._search(question)
         if not hits:
             return [], "no matching passages"
         relevant = self._grade(question, hits)
@@ -409,8 +425,7 @@ class Orchestrator:
         self.ctx.check_cancel()
         rw = self.gw.structured(self.ctx, "rewrite", prompts.REWRITE, [{"role": "user", "content": question}], Rewrite,
                                 prompt_version=prompts.REWRITE_V)
-        with session_scope() as db:
-            hits2 = hybrid_search(db, self.scope.org_id, self.scope.role, rw.query, k=8, document_ids=self.scope.document_ids)
+        hits2 = self._search(rw.query)
         relevant = self._grade(question, hits2) if hits2 else []
         if relevant:
             return relevant[:5], f"{len(relevant)} relevant passages after query rewrite"
@@ -484,6 +499,7 @@ class Orchestrator:
         self.step("answer", "Writing answer", "done")
         self.step("verify", "Verifying citations and numbers")
         text, verification = self._verify(res.text)
+        self.ctx.trace.add("step", "Checked citations and numbers", response=verification)
         self.step("verify", "Verifying citations and numbers", "done",
                   "ok" if not verification["invalid_citations"] and not verification["unsupported_numbers"] else "warnings")
         if visual:

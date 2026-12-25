@@ -21,9 +21,12 @@ from sqlalchemy import select
 from app.ai import brief as briefs, genui, prompts
 from app.ai.gateway import GatewayError, RunContext, get_gateway
 from app.ai.orchestrator import Orchestrator, build_scope
+from app.ai.trace import Trace
 from app.db import session_scope
+from app.features import is_enabled
 from app.models import Conversation, Membership, Message, Organization, Run, utcnow
-from app.observability import current_request_id, set_request_id
+from app.observability import current_request_id, log_buffer, set_request_id
+from app.security.rbac import Perm, has_perm
 from app.services.audit import audit
 from app.services.plans import record_usage
 
@@ -91,6 +94,9 @@ def stream_answer(caller: Caller, conversation_id: uuid.UUID, user_message_id: u
         run_id = run.id
         ai_settings = (org.settings or {}).get("ai", {})
         is_first = len(history) == 0
+        # Prompts, rows and log lines are for people who configure the AI, and only while the panel is switched on.
+        traced = has_perm(caller.role, Perm.AI_CONFIGURE) and is_enabled(db, org, "developer_panel")
+        source_ids = list(conv.source_ids or [])
 
     ctx = RunContext(org_id=caller.org_id, run_id=run_id, org_ai_settings=ai_settings, user_id=caller.user_id)
     _cancel_events[run_id] = ctx.cancel
@@ -99,6 +105,14 @@ def stream_answer(caller: Caller, conversation_id: uuid.UUID, user_message_id: u
 
     def emit(evt: dict) -> None:
         q.put(evt)
+
+    if traced:
+        ctx.trace = Trace(emit)
+        ctx.trace.add("request", "API received the question", {
+            "endpoint": f"POST /v1/conversations/{conversation_id}/messages", "request_id": request_id, "run_id": str(run_id),
+            "role": caller.role, "question": question, "earlier_messages": len(history),
+            "sources": {"chosen": source_ids or "all", "databases": [c["name"] for c in scope.connections],
+                        "documents": scope.docs_enabled and scope.has_documents, "web": scope.web_enabled}})
 
     def worker():
         set_request_id(request_id)
@@ -146,8 +160,33 @@ def stream_answer(caller: Caller, conversation_id: uuid.UUID, user_message_id: u
             except queue.Empty:
                 result = {"content": "Request cancelled.", "payload": {"status": "cancelled", "steps": []}, "ttft": None}
         msg_id = _persist(caller, conversation_id, run_id, result, ctx, started, question, is_first)
+        if traced:
+            _finish_trace(ctx, msg_id, result, started, request_id)
 
+    while not q.empty():  # entries added after the answer was ready
+        evt = q.get_nowait()
+        if evt["type"] == "trace":
+            yield _sse(evt)
     yield _sse({"type": "done", "message_id": str(msg_id), "content": result["content"], "payload": result["payload"]})
+
+
+def _finish_trace(ctx: RunContext, msg_id: uuid.UUID, result: dict, started: float, request_id: str) -> None:
+    """Close the trace and save it. A failure here must never cost the user their answer."""
+    try:
+        for r in reversed(log_buffer.query(request_id=request_id, limit=200) if request_id else []):  # already redacted
+            ctx.trace.add("log", f"{r['level']} {r['logger']}: {r['msg']}", response={k: v for k, v in r.items() if k != "request_id"},
+                          status="error" if r["level"] in ("ERROR", "CRITICAL") else "ok")
+        p = result["payload"]
+        status = p.get("status", "ok")
+        ctx.trace.add("response", "API sent the answer", response={
+            "status": status, "intent": p.get("intent"), "total_ms": int((time.perf_counter() - started) * 1000),
+            "model_calls": ctx.model_calls, "tokens_in": ctx.tokens_in, "tokens_out": ctx.tokens_out,
+            "cost_usd": round(ctx.cost_usd, 6), "message_id": str(msg_id), "answer": result["content"]},
+            status="error" if status == "error" else "ok")
+        with session_scope() as db:
+            db.get(Message, msg_id).trace = ctx.trace.snapshot()
+    except Exception:  # noqa: BLE001
+        log.exception("could not save the developer trace")
 
 
 def _persist(caller: Caller, conversation_id, run_id, result, ctx: RunContext, started: float, question: str,

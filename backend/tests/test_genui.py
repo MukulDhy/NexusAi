@@ -97,7 +97,7 @@ def test_shipped_configuration_has_chat_databases_and_documents(owner_with_org, 
     assert set(shipped) == set(REGISTRY)
     assert {k for k, on in shipped.items() if on} == {
         "chat", "documents", "data_connections", "connector.postgres", "connector.mysql", "connector.mssql",
-        "connector.mongodb", "personal_ai_keys", "demo_data", "exports"}
+        "connector.mongodb", "developer_panel", "personal_ai_keys", "demo_data", "exports"}
     api = owner_with_org(demo=True)
     monkeypatch.setenv("NEXUS_FEATURES_FILE", str(BACKEND_DIR / "config" / "features.json"))
     for url in ("/v1/dashboards", "/v1/reports", "/v1/automations", "/v1/approvals", "/v1/audit"):

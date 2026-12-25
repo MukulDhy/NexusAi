@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.ai import prompts
 from app.ai.charts import build_chart
 from app.ai.gateway import Gateway, RunContext
+from app.ai.trace import MAX_ROWS
 from app.config import get_settings
 from app.connectors.base import ConnectorError, build_connector
 from app.connectors.policy import validate_for
@@ -89,7 +90,7 @@ def _tokens(s: str) -> set[str]:
     return out
 
 
-def select_tables(question: str, tables: list[dict], notes: list[SemanticNote], limit: int = 12) -> list[dict]:
+def select_tables(question: str, tables: list[dict], notes: list[SemanticNote], limit: int = 20) -> list[dict]:
     """Schema retrieval: keep prompts small and focused for large schemas."""
     if len(tables) <= limit:
         return tables
@@ -97,20 +98,26 @@ def select_tables(question: str, tables: list[dict], notes: list[SemanticNote], 
                              for t in _tokens(n.sql_hint + " " + n.description)}
     scored = []
     for t in tables:
-        words = _tokens(t["name"] + " " + t.get("description", "") + " " +
+        words = _tokens(t["schema"] + " " + t["name"] + " " + t.get("description", "") + " " +
                         " ".join(c["name"] + " " + c.get("description", "") for c in t["columns"]))
         scored.append((len(q & words) + (3 if _tokens(t["name"]) & q else 0), t))
     scored.sort(key=lambda x: -x[0])
-    chosen = [t for s, t in scored[:limit // 2] if s > 0] or [t for _, t in scored[:limit // 2]]
-    names = {(t["schema"], t["name"]) for t in chosen}
-    for t in list(chosen):  # add FK neighbours so joins are possible
+    # Tables the question names always go in; the best other matches follow.
+    named = [t for _, t in scored if all(_tokens(w) & q for w in _TOKEN.findall(t["name"].lower()))]
+    chosen = (named + [t for s, t in scored if s > 0 and t not in named])[:max(limit * 2 // 3, min(len(named), limit))]
+    chosen = chosen or [t for _, t in scored[:limit // 2]]
+    core = {(t["schema"], t["name"]) for t in chosen}
+    names = set(core)
+    for t in chosen:  # add FK neighbours so joins are possible
         for fk in t.get("foreign_keys", []):
             names.add((fk["ref_schema"], fk["ref_table"]))
     for t in tables:
         for fk in t.get("foreign_keys", []):
-            if (fk["ref_schema"], fk["ref_table"]) in {(c["schema"], c["name"]) for c in chosen}:
+            if (fk["ref_schema"], fk["ref_table"]) in core:
                 names.add((t["schema"], t["name"]))
-    return [t for t in tables if (t["schema"], t["name"]) in names][:limit * 2]
+    # If there are too many, neighbours are dropped, never the matches themselves.
+    picked = sorted((t for t in tables if (t["schema"], t["name"]) in names), key=lambda t: (t["schema"], t["name"]) not in core)
+    return picked[:limit * 2]
 
 
 def render_schema(tables: list[dict], schema_map: dict, notes: list[SemanticNote]) -> str:
@@ -180,21 +187,33 @@ def run_sql_task(
         ctx.check_cancel()
         out.attempts = attempt
         draft = gw.structured(ctx, "sql", system, msgs, draft_model, prompt_version=prompt_version)
+        if not draft.answerable and attempt == 1 and max_attempts > 1:
+            # Smaller models give up over a column in the question that does not exist, or a join they missed.
+            ctx.trace.add("step", f"{task_id}: the model said it cannot answer, asking it to look again", response={"reason": draft.reason}, status="error")
+            msgs = msgs + [{"role": "assistant", "content": draft.model_dump_json()},
+                           {"role": "user", "content": prompts.SQL_SECOND_LOOK.format(question=question)}]
+            continue
         if not draft.answerable:
             out.status, out.error, out.assumptions = "unanswerable", draft.reason or "The data source cannot answer this.", draft.assumptions
             out.error_code = "unanswerable"
             return out
         out.sql = json.dumps(draft.query) if mongo else draft.sql.strip().rstrip(";")
         out.assumptions = draft.assumptions
+        sent = None  # the statement after the policy check, once it passed
+        tid = ctx.trace.start("sql", f"{task_id} → {conn.name}" + (f" (attempt {attempt})" if attempt > 1 else ""), {
+            "question": question, "database": conn.name, "engine": conn.kind, "generated": out.sql, "timeout_ms": s.sql_statement_timeout_ms})
         try:
             vq = validate_for(conn, out.sql, snap.schema["tables"], max_rows=s.sql_max_rows)
+            sent = vq.sql
             out.sql, out.tables = vq.original, vq.tables
             res = connector.execute(vq.sql, max_rows=s.sql_max_rows, timeout_ms=s.sql_statement_timeout_ms)
         except SQLPolicyError as e:
             err = f"Policy violation: {e}"
+            ctx.trace.end(tid, {"error": err, "sent_to_database": False}, "blocked")
             out.error_code = "policy_violation"
             out.policy_rejections.append(str(e)[:200])
         except ConnectorError as e:
+            ctx.trace.end(tid, {"executed": sent, "error": str(e)}, "error")
             if not e.sql_error:
                 out.status, out.error, out.error_code = "error", str(e), "connector_error"
                 return out
@@ -203,6 +222,8 @@ def run_sql_task(
         else:
             out.status, out.columns, out.rows, out.error_code = "ok", res.columns, res.rows, ""
             out.row_count, out.truncated, out.duration_ms = res.row_count, res.truncated, res.duration_ms
+            ctx.trace.end(tid, {"executed": sent, "tables": out.tables, "row_count": res.row_count, "database_ms": res.duration_ms,
+                                "columns": res.columns, "rows": res.rows[:MAX_ROWS]})
             out.chart = build_chart(res.columns, res.rows, draft.chart.type if draft.chart else None, question)
             return out
         out.error = err

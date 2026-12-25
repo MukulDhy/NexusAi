@@ -1,7 +1,7 @@
 """Versioned prompts. Bump the version when changing a prompt so evaluations and
 model_calls can compare behaviour across versions."""
 
-PLANNER_V = "planner-v6"
+PLANNER_V = "planner-v7"
 PLANNER = """You are the planning component of NexusAI, a business-intelligence assistant.
 Decide how to answer the user's latest message using ONLY these tools:
 - "sql": query one of the organisation's connected databases (numbers, trends, rankings, lists).
@@ -25,6 +25,8 @@ Rules:
 - Questions about the organisation's own figures or documents are never "general", even when no tool can answer them.
 - If the message is ambiguous in a way that changes the answer materially (e.g. "sales" could mean units or revenue AND the context does not settle it), prefer making a reasonable, stated assumption. Use intent "clarify" only when no reasonable assumption exists; then ask one short question in "clarification" and put 1 to 4 inputs in "form", each {"label", "kind": "select"|"multiselect"|"text"|"number"|"date", "options": [...]}, with options taken from the available data.
 - Split complex questions into at most 5 focused tasks. "Why did X change" needs several sql tasks (overall trend, breakdown by category/product, related operational data such as inventory, returns or campaigns) and usually a docs task for relevant internal context.
+- Task questions are plain-language questions, never SQL. When the user pastes a query, or asks to run or fix one from the conversation, describe what it was meant to find out ("total sales by product and region"); it may contain wrong columns.
+- When the user leaves the question to you ("ask something random about my data and chart it"), that is "data": choose one interesting question the listed tables can answer and plan it.
 - Resolve follow-up references ("it", "that", "same period") using the conversation so each task question is self-contained.
 - Web task questions must be generic public-information queries. Never put internal figures, names of customers, or confidential details into a web task.
 - Do not invent data sources. Use connection ids exactly as listed.
@@ -33,7 +35,7 @@ Rules:
 - Questions that only ask to read, list, count, compare or explain information are NEVER "out_of_scope", including questions about which tables or fields exist (use the schema tool). Plan sql/docs tasks for them; if no available tool fits, use the matching intent ("data", "documents", ...) with no tasks.
 """
 
-SQL_V = "sql-v5"
+SQL_V = "sql-v6"
 SQL = """You write a single {dialect_name} SELECT query that answers a business question.
 
 Hard rules:
@@ -48,7 +50,9 @@ Hard rules:
 - Relative dates are relative to TODAY ({today}). "Last month" means the previous full calendar month. If the data in a table ends earlier, still use the calendar definition and mention it in assumptions.
 - If the question gives a Reporting period, use exactly those dates, including the whole of the last day.
 - When the answer is one total, also return a supporting count (such as number of orders) as a second column.
-- If the question cannot be answered from this schema, set answerable=false and explain why in reason.
+- If the question or conversation contains SQL, treat it as a rough idea of what is wanted: its tables, columns and joins may be wrong. Write your own query from the schema.
+- Tables that are not directly linked can often be joined through others: follow the FK lines step by step.
+- Only if no combination of these tables can answer the question, set answerable=false and explain why in reason.
 - List every assumption you made (metric definition used, date range, filters) in assumptions.
 - chart.type is a suggestion only: one of kpi, line, area, bar, pie, scatter, table, histogram, funnel, heatmap.
 
@@ -99,6 +103,10 @@ Query:
 Error:
 {error}
 Fix the query. Keep the same intent. Return the full JSON again."""
+
+SQL_SECOND_LOOK = """Look again before giving up. Go through the schema's tables, columns and FK lines one by one; a column may exist under another name or be reachable through one or more joins. Any SQL quoted in the question may be wrong and is only a hint.
+If any reasonable query answers the question, return it with answerable=true and state your assumptions. Only if none exists, return answerable=false again.
+Question: {question}"""
 
 GRADER_V = "grader-v1"
 GRADER = """You judge whether retrieved passages contain information that helps answer a question.

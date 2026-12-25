@@ -2,12 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Code2, Copy, Download, ExternalLink, FileText, Globe,
-  LayoutDashboard, Loader2, RefreshCw, ThumbsDown, ThumbsUp, XCircle,
+  LayoutDashboard, Loader2, RefreshCw, Terminal, ThumbsDown, ThumbsUp, XCircle,
 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, download } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { devlog } from "../lib/devlog";
 import { Brief } from "./Brief";
 import { ChartView, DataTable } from "./Chart";
 import { GenUI } from "./GenUI";
@@ -242,7 +243,7 @@ export function AnswerBody({ content, payload, messageId, onSuggest }: { content
 }
 
 export function AnswerActions({ msg, isLast, onRegenerate }: { msg: any; isLast: boolean; onRegenerate: () => void }) {
-  const { feature } = useAuth();
+  const { can, feature } = useAuth();
   const toast = useToast();
   const [fb, setFb] = useState<number | null>(msg.feedback ?? null);
   const [copied, setCopied] = useState(false);
@@ -265,6 +266,7 @@ export function AnswerActions({ msg, isLast, onRegenerate }: { msg: any; isLast:
       <button title="Helpful" aria-label="Mark helpful" aria-pressed={fb === 1} className={clsx("rounded p-1 hover:bg-slate-100", fb === 1 ? "text-emerald-600" : "hover:text-slate-600")} onClick={() => send(fb === 1 ? 0 : 1)}><ThumbsUp className="h-4 w-4" /></button>
       <button title="Not helpful" aria-label="Mark not helpful" aria-pressed={fb === -1} className={clsx("rounded p-1 hover:bg-slate-100", fb === -1 ? "text-red-600" : "hover:text-slate-600")} onClick={() => (fb === -1 ? send(0) : setAskWhy(true))}><ThumbsDown className="h-4 w-4" /></button>
       {isLast && <button title="Regenerate" aria-label="Regenerate answer" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={onRegenerate}><RefreshCw className="h-4 w-4" /></button>}
+      {feature("developer_panel") && can("ai.configure") && <button title="Show what happened behind this answer" aria-label="Show developer log" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={() => { devlog.show(msg.id); devlog.toggle(true); }}><Terminal className="h-4 w-4" /></button>}
       {u && (u.model_calls > 0) && <span className="ml-2 text-[11px]">{u.model_calls} model call{u.model_calls === 1 ? "" : "s"} · {(u.tokens_in + u.tokens_out).toLocaleString()} tokens · ${u.cost_usd.toFixed(4)}</span>}
       <Modal open={askWhy} onClose={() => setAskWhy(false)} title="What went wrong?" footer={<><Button variant="secondary" onClick={() => setAskWhy(false)}>Cancel</Button><Button onClick={() => { send(-1, comment); setAskWhy(false); }}>Send feedback</Button></>}>
         <textarea className="h-24 w-full rounded-lg border border-slate-300 p-2 text-sm" placeholder="Optional: wrong numbers, missing context, wrong source…" value={comment} onChange={(e) => setComment(e.target.value)} />
