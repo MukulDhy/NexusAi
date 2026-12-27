@@ -601,7 +601,7 @@ class UserAIKey(Base):
     __table_args__ = (UniqueConstraint("user_id", "provider"),)
     id: Mapped[uuid.UUID] = uuid_pk()
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    provider: Mapped[str] = mapped_column(String(32))  # anthropic | openai | gemini | openrouter | ollama
+    provider: Mapped[str] = mapped_column(String(32))  # anthropic | openai | gemini | groq | openrouter | ollama
     secret_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # {"api_key": ...}
     key_hint: Mapped[str] = mapped_column(String(16), default="")  # last 4 characters, for display only
     base_url: Mapped[str] = mapped_column(String(500), default="")

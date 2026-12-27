@@ -51,7 +51,7 @@
 - 19 switches cover chat, documents, web research, dashboards, reports, exports, automations, approvals, evaluations, data connections (and each database engine), demo data, audit log viewer, team invitations, billing and personal AI keys. See [chapter 8](08-admin-console-and-feature-switches.md).
 
 ## Personal AI keys
-- Each user adds Claude, OpenAI, Gemini, OpenRouter or Ollama keys under **Settings → AI keys**.
+- Each user adds Claude, OpenAI, Gemini, Groq, OpenRouter or Ollama keys under **Settings → AI keys**.
 - "Check key & load models" validates the key and lists available models. Pick a fast model and a smart model.
 - A key belongs only to the user who added it and is used for their requests in any workspace.
 - Custom Ollama addresses must be http(s) and can't point at link-local (cloud metadata) addresses. Operators can turn custom addresses off.

@@ -66,7 +66,7 @@ class GatewayError(Exception):
 class NoModelConfigured(GatewayError):
     def __init__(self):
         super().__init__(
-            "No AI model is set up for you yet. Add your API key (Claude, OpenAI, Gemini, OpenRouter or Ollama) "
+            "No AI model is set up for you yet. Add your API key (Claude, OpenAI, Gemini, Groq, OpenRouter or Ollama) "
             "in Settings → AI keys."
         )
 
@@ -190,8 +190,13 @@ class OpenAICompatProvider:
         self.json_format = json_format
 
     @property
+    def label(self) -> str:
+        return PROVIDER_CATALOG.get(self.name, {}).get("label", "The AI provider")
+
+    @property
     def uses_max_completion_tokens(self) -> bool:
-        return self.name == "openai" and urlparse(self.base_url).hostname == "api.openai.com"
+        # Groq accepts both and has deprecated max_tokens.
+        return urlparse(self.base_url).hostname in ("api.openai.com", "api.groq.com")
 
     def complete(self, model, system, messages, *, max_tokens, effort, json_mode, on_text, cancel) -> LLMResult:
         body = {
@@ -214,8 +219,13 @@ class OpenAICompatProvider:
                 with c.stream("POST", f"{self.base_url}/chat/completions", json=body, headers=self.headers) as r:
                     if r.status_code >= 400:
                         r.read()
+                        if r.status_code == 429:
+                            raise GatewayError(f"{self.label} is rate limiting this key (requests or tokens per minute). "
+                                               "Wait a minute and try again, or raise the limit on your plan.", transient=True)
+                        if r.status_code == 413:
+                            raise GatewayError(f"This request is larger than {self.label} allows for this model or plan.", transient=True)
                         raise GatewayError(f"The AI provider returned an error ({r.status_code}).",
-                                           transient=r.status_code >= 500 or r.status_code == 429)
+                                           transient=r.status_code >= 500)
                     for line in r.iter_lines():
                         if cancel is not None and cancel.is_set():
                             raise Cancelled()
@@ -228,8 +238,8 @@ class OpenAICompatProvider:
                             evt = json.loads(data)
                         except ValueError:
                             continue  # keep-alive or non-JSON line from a compatible server
-                        if evt.get("usage"):
-                            usage = evt["usage"]
+                        # Groq may put stream usage under its own x_groq field.
+                        usage = evt.get("usage") or (evt.get("x_groq") or {}).get("usage") or usage
                         for ch in evt.get("choices") or []:
                             delta = (ch.get("delta") or {}).get("content")
                             if delta:
@@ -266,6 +276,9 @@ PROVIDER_CATALOG: dict[str, dict] = {
     "gemini": {"label": "Google Gemini", "needs_key": True,
                "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
                "custom_base_url": False, "fast": "", "smart": "", "key_url": "https://aistudio.google.com/apikey"},
+    "groq": {"label": "Groq", "needs_key": True, "base_url": "https://api.groq.com/openai/v1",
+             "custom_base_url": False, "fast": "openai/gpt-oss-20b", "smart": "openai/gpt-oss-120b",
+             "key_url": "https://console.groq.com/keys"},
     "openrouter": {"label": "OpenRouter", "needs_key": True, "base_url": "https://openrouter.ai/api/v1",
                    "custom_base_url": False, "fast": "", "smart": "", "key_url": "https://openrouter.ai/keys"},
     "ollama": {"label": "Ollama (self-hosted)", "needs_key": False, "base_url": "http://localhost:11434/v1",
@@ -284,6 +297,9 @@ def build_provider(provider: str, api_key: str, base_url: str = "", timeout: flo
         return AnthropicProvider(api_key, timeout)
     if provider == "gemini":
         return OpenAICompatProvider("gemini", url, api_key, timeout, usage_in_stream=False, json_format=False)
+    if provider == "groq":
+        # Groq documents no streaming for structured outputs; the schema is in the prompt and the reply is validated.
+        return OpenAICompatProvider("groq", url, api_key, timeout, json_format=False)
     if provider == "openrouter":
         return OpenAICompatProvider("openrouter", url, api_key, timeout, extra_headers={"X-Title": "NexusAI"})
     return OpenAICompatProvider(provider, url, api_key, timeout)

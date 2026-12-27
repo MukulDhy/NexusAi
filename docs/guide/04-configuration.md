@@ -44,6 +44,7 @@ Limits are kept in memory, per API process. The client IP is the address the ser
 | Claude (Anthropic) | API key | Official SDK |
 | OpenAI | API key | Uses `max_completion_tokens` on `api.openai.com` |
 | Google Gemini | API key | Via Google's OpenAI-compatible endpoint |
+| Groq | API key | Via its OpenAI-compatible endpoint. One question can use more tokens than a low plan allows per minute |
 | OpenRouter | API key | Many models behind one key |
 | Ollama | Server address (http/https) | Self-hosted, no key needed |
 

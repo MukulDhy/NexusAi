@@ -134,7 +134,7 @@ function AIKeyStep({ onNext }: { onNext: () => void }) {
   return (
     <div>
       <h2 className="text-2xl font-semibold text-slate-900">Bring your own AI</h2>
-      <p className="mt-1 text-sm text-slate-500">Add your API key for Claude, OpenAI, Gemini or OpenRouter, or point to your own Ollama server. The key is yours alone: it's encrypted, never shown again, and only used for your own questions.</p>
+      <p className="mt-1 text-sm text-slate-500">Add your API key for Claude, OpenAI, Gemini, Groq or OpenRouter, or point to your own Ollama server. The key is yours alone: it's encrypted, never shown again, and only used for your own questions.</p>
       <div className="mt-5"><AIKeys /></div>
       <div className="mt-7 flex justify-end gap-2">
         {!org?.ai_enabled && <Button variant="ghost" onClick={onNext}>Skip for now</Button>}

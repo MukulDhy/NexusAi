@@ -274,7 +274,7 @@ export default function Chat() {
                 <Bot className="mx-auto h-10 w-10 text-brand-500" />
                 <h1 className="mt-3 text-xl font-semibold text-slate-900">What would you like to see?</h1>
                 <p className="mt-1 text-sm text-slate-500">Ask about your databases and documents, or anything else. If you leave out the period, it uses this year to date and says so.</p>
-                {!org?.ai_enabled && <p className="mx-auto mt-4 max-w-md rounded-lg bg-amber-50 p-3 text-xs text-amber-900">No AI model is set up for you yet. <Link className="font-medium underline" to="/app/settings?tab=ai-keys">Add your API key</Link> (Claude, OpenAI, Gemini, OpenRouter or Ollama) to get answers.</p>}
+                {!org?.ai_enabled && <p className="mx-auto mt-4 max-w-md rounded-lg bg-amber-50 p-3 text-xs text-amber-900">No AI model is set up for you yet. <Link className="font-medium underline" to="/app/settings?tab=ai-keys">Add your API key</Link> (Claude, OpenAI, Gemini, Groq, OpenRouter or Ollama) to get answers.</p>}
                 {!conns.isLoading && !conns.data?.length && feature("data_connections") && can("connections.manage") && <p className="mt-4 text-sm"><Link className="font-medium text-brand-600 underline" to="/app/sources">Connect a database</Link> to ask about your own numbers.</p>}
                 <div className="mx-auto mt-8 grid max-w-2xl gap-3 text-left sm:grid-cols-2">
                   {ideas.map((i) => (

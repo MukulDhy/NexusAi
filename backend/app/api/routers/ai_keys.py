@@ -26,7 +26,7 @@ from app.services.audit import audit
 
 router = APIRouter(prefix="/v1/me/ai-keys", tags=["ai-keys"], dependencies=[feature_gate("personal_ai_keys")])
 
-ProviderName = Literal["anthropic", "openai", "gemini", "openrouter", "ollama"]
+ProviderName = Literal["anthropic", "openai", "gemini", "groq", "openrouter", "ollama"]
 
 
 class Strict(BaseModel):

@@ -49,7 +49,7 @@ Open http://localhost:5173 (the landing page), choose **Get started free**, crea
 
 ### Enabling AI
 
-NexusAI ships with no default model provider. Each user adds their own key in **Settings → AI keys** (also offered during setup): Claude (Anthropic), OpenAI, Google Gemini, OpenRouter, or a self-hosted Ollama server. A key belongs to that user only. It is encrypted at rest, never returned to the browser, and used only for that user's own chat, reports, dashboards and evaluations, in any workspace they belong to. "Check key & load models" validates the key against the provider and lists its models.
+NexusAI ships with no default model provider. Each user adds their own key in **Settings → AI keys** (also offered during setup): Claude (Anthropic), OpenAI, Google Gemini, Groq, OpenRouter, or a self-hosted Ollama server. A key belongs to that user only. It is encrypted at rest, never returned to the browser, and used only for that user's own chat, reports, dashboards and evaluations, in any workspace they belong to. "Check key & load models" validates the key against the provider and lists its models.
 
 Without a key, everything except AI generation still works: document search returns the matching passages without synthesis, and the query runner, dashboards from SQL, documents and admin features all run.
 

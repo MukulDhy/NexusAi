@@ -30,7 +30,7 @@ This page tracks the phased plan, what is implemented and verified, and what is 
 
 ## Known limitations
 
-- **Personal AI keys:** Gemini uses Google's OpenAI-compatible endpoint and OpenRouter and Ollama use the OpenAI wire format. Only Anthropic models have built-in prices, so other providers' calls are metered for tokens but recorded at $0 cost, and workspace AI budgets don't limit them. Embeddings still use the server setting (`NEXUS_EMBEDDING_MODEL`), not personal keys. Provider adapters were tested with simulated responses, not against live accounts.
+- **Personal AI keys:** Gemini uses Google's OpenAI-compatible endpoint, and Groq, OpenRouter and Ollama use the OpenAI wire format. Only Anthropic models have built-in prices, so other providers' calls are metered for tokens but recorded at $0 cost, and workspace AI budgets don't limit them. Embeddings still use the server setting (`NEXUS_EMBEDDING_MODEL`), not personal keys. Provider adapters were tested with simulated responses, not against live accounts.
 
 - **Connectors:** PostgreSQL, MySQL/MariaDB, SQL Server and MongoDB. Snowflake, BigQuery and others need new connector adapters (see ADR 007).
 - **SQL Server read-only enforcement:** SQL Server has no read-only transaction mode. NexusAI validates every query (single SELECT, function deny-list, allow-lists), runs it in a transaction that is always rolled back, and warns at connection time if the login can modify data. A login with only `db_datareader` is strongly recommended.

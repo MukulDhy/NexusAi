@@ -45,7 +45,7 @@ docker compose --profile full up -d --build
 The API container applies migrations and seeds the demo data on first start. The worker runs as its own container. The API image ships `config/features.json` (every feature on). To use your own file, mount it and set `NEXUS_FEATURES_FILE` ([chapter 8](08-admin-console-and-feature-switches.md)).
 
 ## Add your AI key
-Without a key, search and dashboards still work, but there are no AI answers. Open **Settings → AI keys** and add a Claude, OpenAI, Gemini, OpenRouter or Ollama key. Details are in [04-configuration.md](04-configuration.md).
+Without a key, search and dashboards still work, but there are no AI answers. Open **Settings → AI keys** and add a Claude, OpenAI, Gemini, Groq, OpenRouter or Ollama key. Details are in [04-configuration.md](04-configuration.md).
 
 ## Check that it works
 1. Sign in, open the demo workspace, and ask: *"Why did Electronics revenue fall in Q3 2026?"*
