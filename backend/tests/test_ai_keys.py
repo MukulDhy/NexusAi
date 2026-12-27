@@ -102,18 +102,21 @@ def test_model_listing_reports_rejected_key(owner_with_org, monkeypatch):
     _ = httpx
 
 
-def _stream(monkeypatch, status=200, lines=()):
+def _stream(monkeypatch, status=200, lines=(), text=""):
     """Replace the HTTP client with one canned streamed reply; returns the requests it receives."""
     import httpx
 
     sent = []
 
+    body = text
+
     class Stream:
+        text = body
         status_code = status
 
         def __enter__(self): return self
         def __exit__(self, *a): return False
-        def read(self): return b""
+        def read(self): return text.encode()
         def iter_lines(self): return iter(lines)
 
     class Client:
@@ -159,3 +162,14 @@ def test_groq_limits_are_explained(monkeypatch, status, words):
     with pytest.raises(GatewayError, match=words) as e:
         p.complete(model, "s", [], max_tokens=10, effort="low", json_mode=False, on_text=None, cancel=None)
     assert e.value.transient  # limits are per model, so the user's other model is tried
+
+
+@pytest.mark.parametrize("status,text", [(429, '{"error": {"type": "insufficient_quota", "code": "credit_balance_exhausted"}}'), (402, "")])
+def test_used_up_credit_is_not_called_a_rate_limit(monkeypatch, status, text):
+    from app.ai.gateway import GatewayError
+
+    _stream(monkeypatch, status, text=text)
+    p, model = _groq()
+    with pytest.raises(GatewayError, match="no credit left") as e:
+        p.complete(model, "s", [], max_tokens=10, effort="low", json_mode=False, on_text=None, cancel=None)
+    assert "Wait a minute" not in str(e.value)

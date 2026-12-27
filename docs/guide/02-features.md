@@ -3,6 +3,8 @@
 ## Ask your data and documents (Chat)
 - Ask in plain language. A planner splits the question into steps and picks the right tools: SQL (or Mongo pipeline), document search, web research, or a mix.
 - Answers stream live and show the steps taken, the SQL or pipeline that ran, charts, document citations and the assumptions made.
+- **Every query is checked before it runs, on every database**: cancelled or failed records counted as sales, joins that contradict the foreign keys, joins that count rows twice, products split into variants or merged by name, and a last day that is cut off. The model has to correct what is found. Join checks need foreign keys in the database, so they do not apply to MongoDB.
+- Totals and time spans are calculated by the system, not by the model, and the filters named in an answer are read from the query itself.
 - Citations are checked. References to evidence that doesn't exist are removed, and numbers that don't appear in any evidence are flagged.
 - Statistics (summary, trend, anomaly detection, linear forecast with an 80% interval) are computed by code, not by the model.
 - Follow-up questions keep context. You can pin specific sources, edit a question, regenerate, or cancel a run.

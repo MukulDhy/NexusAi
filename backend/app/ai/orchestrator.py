@@ -25,7 +25,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 from sqlalchemy import select
 
-from app.ai import analytics, brief as briefs, genui, prompts
+from app.ai import analytics, arithmetic, brief as briefs, genui, prompts
 from app.ai.gateway import Cancelled, GatewayError, NoModelConfigured, RunContext, get_gateway
 from app.ai.research import research_available, run_research
 from app.features import is_enabled
@@ -91,6 +91,8 @@ def link_tasks(tasks: list[PlanTask]) -> None:
 
 class Plan(_Lenient):
     intent: Literal["chitchat", "data", "documents", "research", "mixed", "general", "clarify", "out_of_scope"]
+    data_dates: bool = Field(default=False, description="True if the user asks which dates, years or period the stored data covers: "
+                                                        "how many years of data, since when, how recent")
     # Decided before the tasks: the application, not the model, acts on it.
     missing: list[str] = Field(default_factory=list, description="Facts the question needs that no listed source holds, e.g. 'delivery vans'")
     coverage: Literal["full", "partial", "none"] = Field(
@@ -101,6 +103,52 @@ class Plan(_Lenient):
     visual: bool = False
     brief: briefs.Brief | None = None
     form: list[dict] = Field(default_factory=list, description="Only with intent clarify: fields for the missing details")
+
+
+_DATA_DATES = re.compile(
+    r"\bhow (many|much) (years?|months?|weeks?|days?)\b.{0,20}\b(data|records|history)\b|"
+    r"\bhow (far back|old|recent|fresh|up.to.date)\b.{0,30}\b(data|records|history)\b|\bsince when\b.{0,30}\b(data|records)\b|"
+    r"\b(date range|time (range|span|period))\b.{0,30}\b(data|database|records)\b|"
+    r"\b(period|years?|dates?)\b.{0,20}\b(does|do)\b.{0,20}\b(data|database|records)\b.{0,15}\b(cover|span|start|end|go)", re.I)
+_ABOUT_DATES = re.compile(r"\b(dates?|years?|months?|period|range|span|time|since|earliest|latest|how (old|recent))\b", re.I)
+_ASKS_FIRST_LAST = re.compile(r"\b(earliest|latest|oldest|newest|date range|time span|how many (years?|months?)|(years?|months?) of data)\b", re.I)
+_SPLIT_YEAR = re.compile(r"\b(?:FY|AY)\s?'?\d{2,4}(?:\s?[-/\u2013]\s?\d{2,4})?\b|\b(?:fiscal|financial)\s+year\s+\d{2,4}(?:\s?[-/\u2013]\s?\d{2,4})?\b", re.I)
+_OTHER_YEAR = re.compile(r"\b(FY|AY|Q[1-4])\b|FY'?\d|\b(19|20)\d\d\s?[-/\u2013]\s?\d{2}|fiscal|financial year|academic|school|season|tax year|"
+                         r"gesch\u00e4ftsjahr|wirtschaftsjahr|ejercicio|exercice|\u0935\u093f\u0924\u094d\u0924", re.I)
+
+
+_FILLER = re.compile(r"\bfor (reference|comparison|context|(further|additional|deeper) (analysis|context|insights?))\W*$", re.I)
+
+
+def drop_filler(plan: "Plan", question: str) -> None:
+    """Extra queries "for reference" that nobody asked for cost time, and a second set of figures confuses the answer."""
+    rest = [t for t in plan.tasks if not (t.tool == "sql" and _FILLER.search(t.question.strip()))]
+    if any(t.tool == "sql" for t in rest) and not any(t.needs for t in plan.tasks) and not re.search(r"\b(reference|compar\w+|context|analysis|insights?)\b", question, re.I):
+        plan.tasks = rest
+
+
+def keep_plain_year(plan: "Plan", question: str, said_before: str = "") -> None:
+    """"in 2026" is the calendar year. Models sometimes make it a financial year, which moves the dates by months."""
+    years = set(re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", question))
+    if len(years) != 1 or _OTHER_YEAR.search(f"{question}\n{said_before}"):
+        return
+    year = years.pop()
+    changed = False
+    for t in plan.tasks:
+        t.question, n = _SPLIT_YEAR.subn(f"{year} (1 January {year} to 31 December {year})", t.question)
+        changed |= bool(n)
+    if not plan.brief:
+        return
+    p = plan.brief.period
+    try:
+        start, end = dt.date.fromisoformat((p.start or "")[:10]), dt.date.fromisoformat((p.end or "")[:10])
+        moved = 360 <= (end - start).days <= 370 and (start.month, start.day) != (1, 1)
+    except ValueError:
+        moved = False
+    if changed or moved or _SPLIT_YEAR.search(p.label):
+        plan.brief.period = briefs.Period(mode="stated", label=year, start=f"{year}-01-01", end=f"{year}-12-31")
+        plan.brief.goal = _SPLIT_YEAR.sub(year, plan.brief.goal)
+        plan.brief.assumptions = [a for a in plan.brief.assumptions if not _SPLIT_YEAR.search(a) and not _OTHER_YEAR.search(a)]
 
 
 class Grade(BaseModel):
@@ -336,6 +384,16 @@ class Orchestrator:
             period["applied"] = False
             self.assumptions = [a for a in self.assumptions if not a.startswith("No period was given")]
 
+    def _check_claims(self) -> None:
+        """The assumptions made before querying may promise filters that no query has in the end. Those are withdrawn."""
+        checks = [q.disproves for q in self.sql if q.status == "ok" and q.disproves]
+        if not checks:
+            return
+        untrue = set(self.assumptions).intersection(*(check(self.assumptions) for check in checks))
+        self.assumptions = [a for a in self.assumptions if a not in untrue]
+        if self.brief:
+            self.brief["assumptions"] = [a for a in self.brief["assumptions"] if a not in untrue]
+
     def _clarify_form(self, plan: Plan) -> None:
         """Ask for missing details with inputs instead of prose, when the planner described them properly."""
         if not self.scope.generate_ui or not plan.form:
@@ -363,7 +421,34 @@ class Orchestrator:
                                   prompt_version=prompts.PLANNER_V)
         if plan.brief and not self.scope.suggestions:
             plan.brief.alternatives = []
+        drop_filler(plan, question)
+        # Only what the user wrote counts: an earlier answer may itself have used the wrong year.
+        keep_plain_year(plan, question, "\n".join(m["content"] for m in history if m["role"] == "user"))
+        if self.scope.connections and (plan.data_dates or _DATA_DATES.search(question)) and plan.intent != "out_of_scope":
+            self._plan_data_dates(plan)
         return plan
+
+    def _plan_data_dates(self, plan: Plan) -> None:
+        """"How many years of data do you have": always looked up. The planner sees no values, so it tends to call the dates missing."""
+        ask = "What are the earliest and the latest date of the main activity records (such as orders or sales)? Return just the two dates, in one row."
+        plan.intent = "mixed" if plan.intent == "mixed" else "data"
+        plan.missing = [m for m in plan.missing if not _ABOUT_DATES.search(m)]
+        plan.coverage = "partial" if plan.missing else "full"
+        plan.clarification = None
+        looked_up: set[str | None] = set()
+        tasks = []
+        for t in plan.tasks:
+            if t.tool == "schema" or (t.tool == "sql" and _ASKS_FIRST_LAST.search(t.question)):
+                if t.connection_id in looked_up and not any(x.needs for x in plan.tasks):
+                    continue  # one query gives both dates
+                looked_up.add(t.connection_id)
+                t.tool, t.question = "sql", ask
+            tasks.append(t)
+        plan.tasks = tasks
+        if not any(t.tool == "sql" for t in plan.tasks):
+            plan.tasks = (plan.tasks + [PlanTask(tool="sql", connection_id=c["id"], question=ask) for c in self.scope.connections])[:5]
+        if plan.brief and plan.brief.period.mode == "default":
+            plan.brief.period = briefs.Period()
 
     def _authorize(self, tasks: list[PlanTask]) -> list[PlanTask]:
         allowed_conn = {c["id"] for c in self.scope.connections}
@@ -629,7 +714,9 @@ class Orchestrator:
                     table = ("NO MATCHING RECORDS. The query ran and nothing matched its filters. This does not show that none exist: "
                              "the data may not cover the period or values asked for.")
                 more = f"\n(showing {len(rows)} of {q.row_count} rows{'; result truncated at limit' if q.truncated else ''})" if q.row_count > len(rows) or q.truncated else ""
-                parts.append(f"[{q.id}] Query result from '{q.connection_name}' for: {q.question}{f' (written after, and using the results of, {", ".join(q.uses)})' if q.uses else ''}\nAssumptions: {'; '.join(q.assumptions) or 'none'}\n{table}{more}")
+                conditions = "" if q.conditions is None else f"Conditions in this query (all of them): {'; '.join(q.conditions) or 'none'}\n"
+                parts.append(f"[{q.id}] Query result from '{q.connection_name}' for: {q.question}{f' (written after, and using the results of, {", ".join(q.uses)})' if q.uses else ''}\n{conditions}Assumptions: {'; '.join(q.assumptions) or 'none'}\n{table}{more}"
+                             + (f"\n{worked_out}" if (worked_out := arithmetic.notes(q.columns, q.rows, q.sql, q.truncated)) else ""))
             else:
                 parts.append(f"[{q.id}] FAILED query for: {q.question}. Error: {q.error}. (No data available from this step.)")
         for a in self.analysis:
@@ -643,6 +730,7 @@ class Orchestrator:
 
     def _synthesize(self, question: str, history: list[dict], intent: str, visual: bool = False) -> dict:
         self._check_period()
+        self._check_claims()
         self._note_no_matches()
         self.step("answer", "Writing answer")
         convo = [{"role": m["role"], "content": m["content"][:1500]} for m in history[-4:]]

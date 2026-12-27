@@ -11,6 +11,7 @@ The language model is never trusted to respect any of these.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import sqlglot
@@ -96,7 +97,9 @@ def validate_sql(sql: str, schema_map: dict, *, max_rows: int, default_schema: s
     try:
         statements = [s for s in sqlglot.parse(sql, dialect=dialect) if s is not None]
     except ParseError as e:
-        raise SQLPolicyError(f"The query could not be parsed: {str(e).splitlines()[0][:200]}") from None
+        digit = re.search(r"(?:\bWITH|\)\s*,|\bAS)\s+(\d+[A-Za-z_]\w*)", sql, re.I)
+        hint = f" A name cannot start with a digit: rename {digit[1]}." if digit else ""
+        raise SQLPolicyError(f"The query could not be parsed: {str(e).splitlines()[0][:200]}{hint}") from None
     if len(statements) != 1:
         raise SQLPolicyError("Only a single SQL statement is allowed.")
     tree = statements[0]

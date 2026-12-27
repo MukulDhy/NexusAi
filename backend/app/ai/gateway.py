@@ -19,10 +19,11 @@ import logging
 import re
 import threading
 import time
+import types
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Protocol, TypeVar
+from typing import Literal, Protocol, TypeVar, Union, get_args, get_origin
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -219,6 +220,9 @@ class OpenAICompatProvider:
                 with c.stream("POST", f"{self.base_url}/chat/completions", json=body, headers=self.headers) as r:
                     if r.status_code >= 400:
                         r.read()
+                        if r.status_code == 402 or (r.status_code == 429 and re.search(r"insufficient_quota|credit_balance|billing_hard_limit", r.text)):
+                            raise GatewayError(f"The {self.label} account of this key has no credit left. Add credit there, or switch to another "
+                                               "AI key. Waiting does not help.", transient=True)
                         if r.status_code == 429:
                             raise GatewayError(f"{self.label} is rate limiting this key (requests or tokens per minute). "
                                                "Wait a minute and try again, or raise the limit on your plan.", transient=True)
@@ -414,6 +418,58 @@ def _extract_json(text: str) -> dict:
     return json.loads(t)
 
 
+def _tidy(data, schema: type[BaseModel]):
+    """Accept harmless slips in a reply: "" or null for an optional field that was left empty, and one value where a
+    list belongs. The meaning is clear, and small models repeat the slip when asked again. Real mistakes still fail."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for name, info in schema.model_fields.items():
+        if name not in out:
+            continue
+        kinds = [info.annotation]
+        if get_origin(info.annotation) in (Union, types.UnionType):
+            kinds = [k for k in get_args(info.annotation) if k is not type(None)]
+        value = out[name]
+        items = next((k for k in kinds if get_origin(k) is list), None)
+        model = next((k for k in kinds if isinstance(k, type) and issubclass(k, BaseModel)), None)
+        blank = value is None or (isinstance(value, str) and not value.strip())
+        if blank and not info.is_required() and (value is None or str not in kinds):
+            del out[name]
+        elif items:
+            values = value if isinstance(value, list) else [] if blank or value == {} else [value]
+            item, = get_args(items) or (object,)
+            if isinstance(item, type) and issubclass(item, BaseModel):
+                # An item with none of the fields is a stray fragment, such as {"visual": true} among the tasks.
+                values = [_tidy(v, item) for v in values if not isinstance(v, dict) or item.model_fields.keys() & v.keys()]
+            elif item is str or get_origin(item) is Literal:
+                values = [v for v in values if v is not None and v != ""]
+            out[name] = values
+        elif model:
+            out[name] = _tidy(value, model)
+    return out
+
+
+def _without_bad_extras(data, error: ValidationError, schema: type[T]) -> T | None:
+    """The last resort after a second bad reply: leave out optional details that are invalid and cut lists that are too long.
+    None if something required is wrong, because then the reply cannot be used."""
+    try:
+        for e in sorted(error.errors(), key=lambda e: tuple(map(str, e["loc"])), reverse=True):
+            *path, last = e["loc"]
+            node = data
+            for key in path:
+                node = node[key]
+            if e["type"] in ("too_long", "string_too_long"):
+                node[last] = node[last][:e["ctx"]["max_length"]]
+            elif e["type"] in ("missing", "model_type"):
+                return None
+            else:
+                del node[last]
+        return schema.model_validate(data)
+    except (ValidationError, KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
 class Gateway:
     def __init__(self):
         self.providers: dict[str, Provider] = {}
@@ -558,12 +614,17 @@ class Gateway:
         for attempt in range(2):
             res = self.complete(ctx, task, sys, msgs, max_tokens=max_tokens, json_mode=True,
                                 prompt_version=prompt_version)
+            data = None
             try:
-                return schema.model_validate(_extract_json(res.text))
+                data = _tidy(_extract_json(res.text), schema)
+                return schema.model_validate(data)
             except (ValueError, ValidationError) as e:
                 ctx.trace.add("step", "Model reply did not match the expected format" + ("" if attempt else ", asking again"),
                               response={"error": str(e)[:2000]}, status="error")
                 if attempt == 1:
+                    if isinstance(e, ValidationError) and (usable := _without_bad_extras(data, e, schema)) is not None:
+                        ctx.trace.add("step", "Used the reply without its invalid details")
+                        return usable
                     raise GatewayError("The model returned an invalid structured response.") from e
                 msgs = msgs + [
                     {"role": "assistant", "content": res.text[:4000]},
