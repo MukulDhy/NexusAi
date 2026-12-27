@@ -118,8 +118,10 @@ function AISettings() {
   const [f, setF] = useState({ model_fast: ai.model_fast || "", model_smart: ai.model_smart || "", monthly_budget_usd: ai.monthly_budget_usd ?? "" });
   const [web, setWeb] = useState(!!org?.settings.web_research_enabled);
   useEffect(() => setWeb(!!org?.settings.web_research_enabled), [org]);
+  const [suggest, setSuggest] = useState(!!org?.settings.suggestions_enabled);
+  useEffect(() => setSuggest(!!org?.settings.suggestions_enabled), [org]);
   const save = useMutation({
-    mutationFn: () => api.patch("/v1/org", { web_research_enabled: web, ai: { model_fast: f.model_fast, model_smart: f.model_smart, monthly_budget_usd: f.monthly_budget_usd === "" ? null : Number(f.monthly_budget_usd) } }),
+    mutationFn: () => api.patch("/v1/org", { web_research_enabled: web, suggestions_enabled: suggest, ai: { model_fast: f.model_fast, model_smart: f.model_smart, monthly_budget_usd: f.monthly_budget_usd === "" ? null : Number(f.monthly_budget_usd) } }),
     onSuccess: () => { toast("AI settings saved."); refresh(); }, onError: (e) => toast(errMsg(e), "error"),
   });
   const models = org?.available_models || [];
@@ -138,6 +140,10 @@ function AISettings() {
       <Card title="Web research">
         <Toggle label="Allow the agent to search the public web" checked={web} disabled={!org?.web_research_available} onChange={setWeb} />
         <p className="mt-2 text-xs text-slate-500">{org?.web_research_available ? "Only short search queries are sent to the search provider. Internal data and document text never are." : "No search provider is configured on this deployment."}</p>
+      </Card>
+      <Card title="Suggested questions">
+        <Toggle label="Suggest other questions with each answer" checked={suggest} onChange={setSuggest} />
+        <p className="mt-2 text-xs text-slate-500">Uses one extra AI call per answer. When this is off, the AI is not asked for suggestions.</p>
       </Card>
       <div className="flex justify-end"><Button onClick={() => save.mutate()} loading={save.isPending}>Save AI settings</Button></div>
     </div>

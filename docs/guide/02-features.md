@@ -6,6 +6,7 @@
 - Citations are checked. References to evidence that doesn't exist are removed, and numbers that don't appear in any evidence are flagged.
 - Statistics (summary, trend, anomaly detection, linear forecast with an 80% interval) are computed by code, not by the model.
 - Follow-up questions keep context. You can pin specific sources, edit a question, regenerate, or cancel a run.
+- Suggested questions (off by default): admins can switch them on in Settings → AI & research. They use one extra AI call per answer.
 - If a question needs data you haven't added, it tells you what to add. Read-only questions are never refused as "out of scope"; only destructive or secret-seeking requests are refused.
 - Destructive or secret-seeking requests (delete, drop, passwords, API keys) are refused.
 

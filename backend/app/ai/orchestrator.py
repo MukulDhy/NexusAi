@@ -146,6 +146,7 @@ class Scope:
     has_documents: bool = True  # any indexed document exists in the workspace
     can_add_sources: bool = True  # the pages for connecting databases or uploading documents are switched on
     generate_ui: bool = False  # chat only: general answers, generated visuals and the brief
+    suggestions: bool = False  # workspace setting: offer other questions to ask; when off, the model is not asked for any
     document_titles: list[str] = field(default_factory=list)
 
 
@@ -170,6 +171,7 @@ def build_scope(db, org, user_id, role: str, pinned: list[str] | None = None) ->
         pinned_sources=pinned,
         docs_enabled=docs_on,
         web_enabled=web_on and (not pinned or "web" in pinned),
+        suggestions=bool(settings.get("suggestions_enabled")),
     )
 
 
@@ -353,10 +355,15 @@ class Orchestrator:
         tools.append(f"Documents: available{f' ({titles})' if titles else ''}" if self.scope.docs_enabled and self.scope.has_documents
                      else "Documents: none available")
         tools.append("Web research: available" if self.scope.web_enabled else "Web research: NOT available (do not plan web tasks)")
+        if not self.scope.suggestions:
+            tools.append('Suggested questions: switched OFF (always leave "alternatives" empty)')
         convo = "\n".join(f"{m['role']}: {m['content'][:600]}{m.get('note', '')}" for m in history[-6:])
         user = f"TODAY: {dt.date.today().isoformat()}\n\nAvailable tools:\n{chr(10).join(tools)}\n\nConversation so far:\n{convo or '(none)'}\n\nLatest user message:\n{question}"
-        return self.gw.structured(self.ctx, "plan", prompts.PLANNER, [{"role": "user", "content": user}], Plan,
+        plan = self.gw.structured(self.ctx, "plan", prompts.PLANNER, [{"role": "user", "content": user}], Plan,
                                   prompt_version=prompts.PLANNER_V)
+        if plan.brief and not self.scope.suggestions:
+            plan.brief.alternatives = []
+        return plan
 
     def _authorize(self, tasks: list[PlanTask]) -> list[PlanTask]:
         allowed_conn = {c["id"] for c in self.scope.connections}
@@ -798,7 +805,7 @@ class Orchestrator:
     def _finish(self, content: str, status: str, intent: str, verification: dict | None = None, ttft=None,
                 suggestions: bool = True, related: list[str] | None = None) -> dict:
         sugg: list[str] = related or []
-        if suggestions and status == "ok" and self.gw.enabled_for(self.ctx):
+        if suggestions and self.scope.suggestions and status == "ok" and self.gw.enabled_for(self.ctx):
             try:
                 s = self.gw.structured(self.ctx, "suggest", prompts.SUGGEST,
                                        [{"role": "user", "content": f"Answer given:\n{content[:1500]}"}], Suggestions,

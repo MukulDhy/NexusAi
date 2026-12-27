@@ -27,6 +27,7 @@ def test_missing_period_becomes_this_year_to_date(owner_with_org, fake_llm, monk
 
     seen = _spy(fake_llm, monkeypatch)
     api = owner_with_org(demo=True)
+    api.patch("/v1/org", json={"suggestions_enabled": True})
     cid = _conv(api)
     done, events = _ask(api, cid, "give me the saler of year")
     today = dt.date.today()

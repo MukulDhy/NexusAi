@@ -201,11 +201,12 @@ function summarize(a: any) {
 
 export function AnswerBody({ content, payload, messageId, onSuggest }: { content: string; payload: any; messageId?: string; onSuggest?: (s: string) => void }) {
   const { cite, setCite, hl, onCite } = useCitationHandler(payload);
+  const suggest = !!useAuth().org?.settings.suggestions_enabled; // also hides those saved with older answers
   const p = payload || {};
   const ui: any[] = p.ui || [];
   return (
     <div>
-      {p.brief && <Brief brief={p.brief} onAsk={onSuggest} />}
+      {p.brief && <Brief brief={suggest ? p.brief : { ...p.brief, alternatives: [] }} onAsk={onSuggest} />}
       <AnswerMarkdown text={content} onCite={onCite} />
       <GenUI blocks={ui} messageId={messageId} onSubmit={onSuggest} />
       {(p.sql || []).map((q: any) => <SqlArtifact key={q.id} q={q} messageId={messageId} highlight={hl === q.id} charted={ui.some((b) => b.source === q.id)} />)}
@@ -232,7 +233,7 @@ export function AnswerBody({ content, payload, messageId, onSuggest }: { content
           {p.verification?.invalid_citations?.length > 0 && <div className="mt-0.5"><b>Removed citations</b> to non-existent sources: {p.verification.invalid_citations.join(", ")}</div>}
         </div>
       )}
-      {onSuggest && p.suggestions?.length > 0 && (
+      {suggest && onSuggest && p.suggestions?.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {p.suggestions.map((s: string) => <button key={s} onClick={() => onSuggest(s)} className="rounded-full border border-brand-100 bg-brand-50 px-3 py-1 text-xs text-brand-700 hover:bg-brand-100">{s}</button>)}
         </div>

@@ -42,7 +42,7 @@
 | Check the system and data connections | Monitoring → Health |
 | Prove nothing was tampered with | Audit → Verify now |
 | Review who did what | Audit (filters, export) |
-| Set the workspace AI budget and web research | Settings → AI & research |
+| Set the workspace AI budget, web research and suggested questions | Settings → AI & research |
 | Add or change your AI key | Settings → AI keys |
 | Switch features on or off for the workspace | Admin console |
 | Switch features for every workspace (platform admins) | Admin console → Platform features |

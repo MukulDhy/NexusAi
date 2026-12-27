@@ -12,6 +12,7 @@ from tests.test_chat import _ask
 @pytest.mark.parametrize("question", ["Which bus route is latest?", "Draw a chart of the latest bus route"])
 def test_missing_main_fact_stops_before_any_query(owner_with_org, fake_llm, monkeypatch, earlier, question):
     api = owner_with_org(demo=True)
+    api.patch("/v1/org", json={"suggestions_enabled": True})
     cid = _conv(api)
     for q in earlier:
         _ask(api, cid, q)
