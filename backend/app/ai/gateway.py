@@ -527,7 +527,7 @@ class Gateway:
         messages: list[Msg],
         schema: type[T],
         *,
-        max_tokens: int = 2000,
+        max_tokens: int = 8000,
         prompt_version: str = "",
     ) -> T:
         sys = (
