@@ -1,7 +1,7 @@
 """Versioned prompts. Bump the version when changing a prompt so evaluations and
 model_calls can compare behaviour across versions."""
 
-PLANNER_V = "planner-v8"
+PLANNER_V = "planner-v9"
 PLANNER = """You are the planning component of NexusAI, a business-intelligence assistant.
 Decide how to answer the user's latest message using ONLY these tools:
 - "sql": query one of the organisation's connected databases (numbers, trends, rankings, lists).
@@ -35,6 +35,7 @@ Rules:
 - Questions about the organisation's own figures or documents are never "general", even when no tool can answer them.
 - If the message is ambiguous in a way that changes the answer materially (e.g. "sales" could mean units or revenue AND the context does not settle it), prefer making a reasonable, stated assumption. Use intent "clarify" only when no reasonable assumption exists; then ask one short question in "clarification" and put 1 to 4 inputs in "form", each {"label", "kind": "select"|"multiselect"|"text"|"number"|"date", "options": [...]}, with options taken from the available data.
 - Split complex questions into at most 5 focused tasks. "Why did X change" needs several sql tasks (overall trend, breakdown by category/product, related operational data such as inventory, returns or campaigns) and usually a docs task for relevant internal context.
+- Tasks run at the same time and cannot see each other's results. When a task can only be written once another task's answer is known ("find the region with the lowest sales, then list the products that fell there"), put that task's number in "needs" (1 = first task); it then runs afterwards and receives the result. List every task it depends on, also when the user labels parts A, B, C and refers back to them. Word it with a reference ("the region found by task 1"). Never fill in the answer yourself. Leave "needs" empty for independent tasks. Web tasks cannot have needs.
 - Task questions are plain-language questions, never SQL. When the user pastes a query, or asks to run or fix one from the conversation, describe what it was meant to find out ("total sales by product and region"); it may contain wrong columns.
 - When the user leaves the question to you ("ask something random about my data and chart it"), that is "data": choose one interesting question the listed tables can answer and plan it.
 - Resolve follow-up references ("it", "that", "same period") using the conversation so each task question is self-contained.

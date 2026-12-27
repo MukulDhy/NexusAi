@@ -64,7 +64,8 @@ class SQLOutcome:
     duration_ms: int = 0
     chart: dict | None = None
     tables: list[str] = field(default_factory=list)
-    error_code: str = ""  # no_schema | unanswerable | policy_violation | query_error | connector_error
+    error_code: str = ""  # no_schema | unanswerable | policy_violation | query_error | connector_error | dependency_failed
+    uses: list[str] = field(default_factory=list)  # ids of the earlier results this query was written from
     policy_rejections: list[str] = field(default_factory=list)  # policy messages only, never query results
 
     def to_payload(self, max_rows: int = 200) -> dict:
@@ -74,7 +75,7 @@ class SQLOutcome:
             "assumptions": self.assumptions, "error": self.error, "attempts": self.attempts,
             "columns": self.columns, "rows": self.rows[:max_rows], "row_count": self.row_count,
             "truncated": self.truncated or self.row_count > max_rows, "duration_ms": self.duration_ms,
-            "chart": self.chart, "tables": self.tables,
+            "chart": self.chart, "tables": self.tables, "uses": self.uses,
         }
 
 
@@ -151,7 +152,7 @@ def render_glossary(notes: list[SemanticNote]) -> str:
 
 def run_sql_task(
     db: Session, gw: Gateway, ctx: RunContext, conn: Connection, question: str, task_id: str,
-    history: list[dict] | None = None,
+    history: list[dict] | None = None, context: str = "",
 ) -> SQLOutcome:
     s = get_settings()
     out = SQLOutcome(id=task_id, question=question, connection_id=str(conn.id), connection_name=conn.name)
@@ -163,7 +164,7 @@ def run_sql_task(
     notes = db.scalars(select(SemanticNote).where(
         SemanticNote.org_id == conn.org_id,
         or_(SemanticNote.connection_id == conn.id, SemanticNote.connection_id.is_(None)))).all()
-    tables = select_tables(question, snap.schema["tables"], notes)
+    tables = select_tables(f"{question} {context}", snap.schema["tables"], notes)
     connector = build_connector(conn)
     mongo = connector.query_language == "mongo"
     if mongo:
@@ -180,7 +181,7 @@ def run_sql_task(
     msgs = []
     for h in (history or [])[-4:]:
         msgs.append(h)
-    msgs.append({"role": "user", "content": f"Question: {question}"})
+    msgs.append({"role": "user", "content": f"{context}Question: {question}"})
     max_attempts = 1 + s.sql_repair_attempts
     draft = None
     for attempt in range(1, max_attempts + 1):

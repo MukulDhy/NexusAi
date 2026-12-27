@@ -14,6 +14,7 @@ SQL_RULES = [
     (r"revenue", "SELECT ROUND(SUM(oi.quantity*oi.unit_price-oi.discount),2) AS revenue FROM orders o "
                  "JOIN order_items oi ON oi.order_id=o.order_id WHERE o.status='completed'"),
     (r"category", "SELECT c.name AS category, COUNT(*) AS products FROM products p JOIN categories c ON c.category_id=p.category_id GROUP BY c.name"),
+    (r"rarest status", "SELECT status, COUNT(*) AS n FROM orders GROUP BY status ORDER BY n LIMIT 1"),
     (r"no matches", "SELECT order_id, status FROM orders WHERE status = 'no_such_status'"),
     (r"broken", "SELECT no_such_column FROM orders"),
     (r"headcount|employee", None),
@@ -45,6 +46,9 @@ class RuleProvider:
             if "previous query failed" in user.lower():
                 return json.dumps({"answerable": True, "sql": "SELECT COUNT(*) AS orders FROM orders", "assumptions": ["repaired"]})
             q = user.lower()
+            if "status found by" in q:  # without the earlier result it guesses, like a real model did
+                known = re.search(r"^status \| n\n(\w+) \|", q, re.M)
+                return json.dumps({"answerable": True, "sql": f"SELECT COUNT(*) AS orders FROM orders WHERE status = '{known[1] if known else 'guess'}'"})
             for pat, sql in SQL_RULES:
                 if re.search(pat, q):
                     if sql is None:
@@ -109,6 +113,11 @@ class RuleProvider:
             return {"intent": "data", "coverage": "partial", "missing": ["the industry average"],
                     "tasks": [{"tool": "sql", "question": "revenue", "connection_id": conn.group(1)}],
                     "brief": {"goal": "Compare revenue with the industry"}}
+        if "then count" in msg:
+            first = "employee headcount" if "headcount" in msg else "no matches" if "no matches" in msg else "rarest status"
+            sql = {"tool": "sql", "connection_id": conn.group(1)}
+            return {"intent": "data", "tasks": [{**sql, "question": first}, {**sql, "question": "products per category"},
+                                                {**sql, "question": "orders with the status found by task 1", "needs": [1]}]}
         if "no matches" in msg:
             return {"intent": "data", "tasks": [{"tool": "sql", "question": msg, "connection_id": conn.group(1)}],
                     "brief": {"goal": "Find orders", "filters": ["Status no_such_status"]}}

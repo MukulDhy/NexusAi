@@ -4,6 +4,7 @@
 >
 > - **Understanding the question:** before querying, the planner reads the permitted tables, metrics and document titles and returns a brief ([backend/app/ai/brief.py](backend/app/ai/brief.py)). If time matters and no period was given, the answer covers 1 January to today and says so. **Adjust** under the brief changes the period, split or filters.
 > - **Missing data:** the planner lists what no source holds. If the main fact is missing, the server runs no query, names the gap and suggests related questions. If only part is missing, that part is stated and the rest is answered.
+> - **Questions that build on each other:** a task that needs another task's answer waits for it and gets the real result. Independent tasks still run at the same time. If the needed answer is missing, the dependent task is skipped and says why.
 > - **Generated UI:** charts, diagrams, tables, timelines, checklists and input forms are drawn under the answer. The model returns data for known blocks ([backend/app/ai/genui.py](backend/app/ai/genui.py)), the server validates it, and [GenUI.tsx](frontend/src/components/GenUI.tsx) renders it. Charts of database results use the executed rows; figures the AI estimated are labelled.
 >
 > The rest of this README describes the full product.
