@@ -495,7 +495,7 @@ class Orchestrator:
             self.emit({"type": "token", "text": t})
 
         res = self.gw.complete(self.ctx, "synthesis", prompts.SYNTH + (prompts.SYNTH_VISUAL if visual else ""), convo + [{"role": "user", "content": user}],
-                               max_tokens=3000, on_text=on_text, prompt_version=prompts.SYNTH_V)
+                               on_text=on_text, prompt_version=prompts.SYNTH_V)
         self.step("answer", "Writing answer", "done")
         self.step("verify", "Verifying citations and numbers")
         text, verification = self._verify(res.text)
@@ -543,7 +543,7 @@ class Orchestrator:
             self.emit({"type": "token", "text": t})
 
         res = self.gw.complete(self.ctx, "general", prompts.GENERAL + (prompts.SYNTH_VISUAL if visual else ""),
-                               convo + [{"role": "user", "content": question}], max_tokens=3000, on_text=on_text,
+                               convo + [{"role": "user", "content": question}], on_text=on_text,
                                prompt_version=prompts.GENERAL_V)
         self.step("answer", "Writing answer", "done")
         if visual:
@@ -560,7 +560,7 @@ class Orchestrator:
                 f"User request:\n{question}\n\nText answer already shown:\n{answer[:3000]}")
         try:
             spec = self.gw.structured(self.ctx, "ui", prompts.UI, [{"role": "user", "content": user}], genui.UISpec,
-                                      max_tokens=6000, prompt_version=prompts.UI_V)
+                                      prompt_version=prompts.UI_V)
             typed = "\n".join([question, *(m["content"] for m in history if m["role"] == "user")])
             self.ui = genui.build_blocks(spec, {q.id: q for q in self.sql if q.status == "ok"}, f"{typed}\n{evidence}")
         except Cancelled:
@@ -581,7 +581,7 @@ class Orchestrator:
         self.step("reply", "Replying")
         convo = [{"role": m["role"], "content": m["content"][:800]} for m in history[-4:]]
         res = self.gw.complete(self.ctx, "chitchat", prompts.CHITCHAT, convo + [{"role": "user", "content": question}],
-                               max_tokens=500, on_text=lambda t: self.emit({"type": "token", "text": t}))
+                               on_text=lambda t: self.emit({"type": "token", "text": t}))
         self.step("reply", "Replying", "done")
         return self._finish(res.text, "ok", "chitchat", suggestions=False)
 

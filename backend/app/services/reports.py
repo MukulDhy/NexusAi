@@ -95,8 +95,7 @@ def generate_report(ctx: jobs.JobContext) -> dict:
                                           "web": payload.get("web", []), "assumptions": payload.get("assumptions", [])})
         ctx.progress(85, "Writing executive summary")
         findings = "\n\n".join(sections)
-        summary = gw.complete(rctx, "report", REPORT_SUMMARY, [{"role": "user", "content": f"Request: {prompt}\n\nFindings:\n{findings}"}],
-                              max_tokens=2500).text
+        summary = gw.complete(rctx, "report", REPORT_SUMMARY, [{"role": "user", "content": f"Request: {prompt}\n\nFindings:\n{findings}"}]).text
         sources = []
         for sec in artifacts["sections"]:
             for c in sec["citations"]:

@@ -51,6 +51,9 @@ _ANTHROPIC_FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-op
 # Tasks routed to the stronger model; everything else uses the fast one.
 SMART_TASKS = ("sql", "synthesis", "report", "smart", "analysis", "general", "ui")
 
+# Output token limit for every model call.
+MAX_TOKENS = 8000
+
 
 class GatewayError(Exception):
     """Safe-to-show model failure. `transient` allows fallback/retry."""
@@ -467,7 +470,7 @@ class Gateway:
         system: str,
         messages: list[Msg],
         *,
-        max_tokens: int = 4000,
+        max_tokens: int = MAX_TOKENS,
         json_mode: bool = False,
         on_text: Callable[[str], None] | None = None,
         prompt_version: str = "",
@@ -527,7 +530,7 @@ class Gateway:
         messages: list[Msg],
         schema: type[T],
         *,
-        max_tokens: int = 8000,
+        max_tokens: int = MAX_TOKENS,
         prompt_version: str = "",
     ) -> T:
         sys = (
