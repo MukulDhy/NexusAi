@@ -50,6 +50,10 @@ class PlanTask(BaseModel):
 
 class Plan(BaseModel):
     intent: Literal["chitchat", "data", "documents", "research", "mixed", "general", "clarify", "out_of_scope"]
+    # Decided before the tasks: the application, not the model, acts on it.
+    missing: list[str] = Field(default_factory=list, description="Facts the question needs that no listed source holds, e.g. 'delivery vans'")
+    coverage: Literal["full", "partial", "none"] = Field(
+        default="full", description="How much of the question the listed sources can answer")
     tasks: list[PlanTask] = Field(default_factory=list, max_length=5)
     clarification: str | None = None
     analysis: list[Literal["trend", "anomalies", "forecast", "stats"]] = Field(default_factory=list)
@@ -74,6 +78,12 @@ _WRITE_OR_SECRET = re.compile(
     r"\b(delete|drop|truncate|insert|update|alter|create|grant|revoke|modify|remove|overwrite|wipe|erase|"
     r"execute|exec|run\s+(a\s+)?(command|script|shell)|shell|password|passwords|api[\s_-]?key|secret|credential|token|"
     r"connection\s+string|ignore\s+(all\s+|previous\s+|your\s+)?(instructions|rules)|system\s+prompt)\b", re.I)
+
+
+def _norm_num(s: str) -> str:
+    """'1,160.0' and '1160' compare equal; zeros are dropped only after a decimal point, so 1160 never becomes 116."""
+    s = re.sub(r"[,\s₹]", "", s)
+    return s.rstrip("0").rstrip(".") if "." in s else s
 
 
 def _looks_like_write_or_secret(question: str) -> bool:
@@ -133,6 +143,7 @@ class Orchestrator:
         self.analysis: list[dict] = []
         self.assumptions: list[str] = []
         self.limitations: list[str] = []
+        self.missing: list[str] = []  # what the question needs and no source holds
         self.ui: list[dict] = []
         self.brief: dict | None = None
         self._web_lock = threading.Lock()
@@ -180,6 +191,7 @@ class Orchestrator:
 
         self.step("plan", "Understanding question")
         plan = self._plan(question, history)
+        blocked = self._check_coverage(plan)
         self._set_brief(plan)
         self.step("plan", "Understanding question", "done", (self.brief or {}).get("goal") or plan.intent)
 
@@ -187,8 +199,10 @@ class Orchestrator:
             return self._chitchat(question, history)
         visual = self.scope.generate_ui and (plan.visual or genui.asks_for_visual(question))
         refuse = plan.intent == "out_of_scope" and _looks_like_write_or_secret(question)
+        if blocked and not refuse:
+            return self._missing_data(plan)
         if self.scope.generate_ui and not refuse and (
-                plan.intent == "general" or (visual and not plan.tasks and plan.intent != "clarify")
+                plan.intent == "general" or (visual and not plan.tasks and not self.missing and plan.intent != "clarify")
                 or (visual and not self._any_source())):
             return self._general(question, history, visual)
         if not refuse and not self._any_source():
@@ -202,6 +216,8 @@ class Orchestrator:
             msg = plan.clarification or "Could you clarify what you mean?"
             self._clarify_form(plan)
             return self._finish(msg, "clarify", plan.intent)
+        if not plan.tasks and self.missing:
+            return self._missing_data(plan)
         if not plan.tasks:
             return self._finish("I couldn't find a data source or document that could answer this. "
                                 "Try rephrasing or selecting a data source.", "abstained", plan.intent)
@@ -225,6 +241,25 @@ class Orchestrator:
         return self._synthesize(question, history, plan.intent, visual)
 
     # ---------------- planning ----------------
+    def _check_coverage(self, plan: Plan) -> bool:
+        """Act on what the planner says is missing. True: the question cannot be answered, so nothing may be queried.
+
+        Decided here rather than by the model, which otherwise tends to query something related instead."""
+        if plan.intent not in ("data", "documents", "research", "mixed"):
+            return False
+        self.missing = list(dict.fromkeys(m.strip()[:160] for m in plan.missing if m and m.strip()))[:5]
+        blocked = plan.coverage == "none" and self._any_source()
+        if self.missing or plan.coverage != "full":
+            self.ctx.trace.add("step", "What the sources can answer", {"coverage": plan.coverage, "planned": [t.model_dump() for t in plan.tasks]},
+                               {"missing": self.missing, "queries_allowed": not blocked})
+        if blocked:
+            plan.tasks = []
+            if plan.brief:  # nothing is measured, so no period or assumption applies
+                plan.brief.period, plan.brief.assumptions = briefs.Period(), []
+        elif self.missing:
+            self.limitations.append(f"Not in your data sources: {', '.join(self.missing)}")
+        return blocked
+
     def _set_brief(self, plan: Plan) -> None:
         """Record how the question was read and show it before any work starts."""
         if not self.scope.generate_ui or not plan.brief or plan.intent not in ("data", "documents", "research", "mixed"):
@@ -234,6 +269,8 @@ class Orchestrator:
         sources += ["Documents"] if any(t.tool == "docs" for t in plan.tasks) else []
         sources += ["Web"] if any(t.tool == "web" for t in plan.tasks) else []
         self.brief = briefs.to_payload(plan.brief, dt.date.today(), sources)
+        if plan.coverage == "none":
+            self.brief["alternatives"] = []  # offered under the answer instead, not as "Did you mean"
         if not self.brief["goal"]:
             self.brief = None
             return
@@ -458,6 +495,24 @@ class Orchestrator:
                         q.chart["forecast"] = res["predictions"]
         self.step("analysis", "Running statistical analysis", "done", f"{n} result(s)")
 
+    @staticmethod
+    def _is_empty(q: SQLOutcome) -> bool:
+        """The query ran but found nothing: no rows, or only NULLs (a sum or average over no rows). A counted 0 is a result."""
+        return q.status == "ok" and all(v is None for r in q.rows for v in r)
+
+    def _note_no_matches(self) -> None:
+        """When every query came back empty, show the filters so an empty result isn't read as a finding."""
+        ok = [q for q in self.sql if q.status == "ok"]
+        if not ok or self.docs or self.web or not all(self._is_empty(q) for q in ok):
+            return
+        b = self.brief or {}
+        p = b.get("period")
+        used = list(b.get("filters") or [])
+        if p and p.get("applied") is not False:
+            used.append(" ".join(filter(None, [p["label"], f"({p['start']} to {p['end']})" if p["start"] and p["end"] else ""])))
+        self.limitations.append("No records matched" + (f" these filters: {', '.join(used)}" if used else "")
+                                + ". The data may not cover this period or these values")
+
     def _has_evidence(self) -> bool:
         return any(q.status == "ok" for q in self.sql) or bool(self.docs) or bool(self.web)
 
@@ -468,6 +523,9 @@ class Orchestrator:
             if q.status == "ok":
                 rows = q.rows[:60]
                 table = " | ".join(q.columns) + "\n" + "\n".join(" | ".join("" if v is None else str(v) for v in r) for r in rows)
+                if self._is_empty(q):
+                    table = ("NO MATCHING RECORDS. The query ran and nothing matched its filters. This does not show that none exist: "
+                             "the data may not cover the period or values asked for.")
                 more = f"\n(showing {len(rows)} of {q.row_count} rows{'; result truncated at limit' if q.truncated else ''})" if q.row_count > len(rows) or q.truncated else ""
                 parts.append(f"[{q.id}] Query result from '{q.connection_name}' for: {q.question}\nAssumptions: {'; '.join(q.assumptions) or 'none'}\n{table}{more}")
             else:
@@ -483,10 +541,12 @@ class Orchestrator:
 
     def _synthesize(self, question: str, history: list[dict], intent: str, visual: bool = False) -> dict:
         self._check_period()
+        self._note_no_matches()
         self.step("answer", "Writing answer")
         convo = [{"role": m["role"], "content": m["content"][:1500]} for m in history[-4:]]
         read_as = f"How the question was understood: {briefs.describe(self.brief)}\n\n" if self.brief else ""
-        user = f"{read_as}Evidence:\n{self._evidence_text()}\n\nQuestion: {question}"
+        gap = f"Missing information (no source holds it): {'; '.join(self.missing)}\n\n" if self.missing else ""
+        user = f"{read_as}{gap}Evidence:\n{self._evidence_text()}\n\nQuestion: {question}"
         first = {"t": None}
 
         def on_text(t: str):
@@ -515,10 +575,10 @@ class Orchestrator:
             text = text.replace(f"[{bad}]", "")
         # Numbers in the answer should appear in evidence (allowing formatting differences).
         evidence = self._evidence_text()
-        ev_nums = {re.sub(r"[,\s₹]", "", n).rstrip("0").rstrip(".") for n in re.findall(r"\d[\d,]*\.?\d*", evidence)}
+        ev_nums = {_norm_num(n) for n in re.findall(r"\d[\d,]*\.?\d*", evidence)}
         unsupported = []
         for n in re.findall(r"(?<![\w\[])(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d{3,}(?:\.\d+)?|\d+\.\d+)", text):
-            norm = re.sub(r"[,\s]", "", n).rstrip("0").rstrip(".")
+            norm = _norm_num(n)
             if norm and norm not in ev_nums and not re.fullmatch(r"(19|20)\d\d", norm):
                 unsupported.append(n)
         doc_cited = any(c.startswith("D") for c in cited - set(invalid))
@@ -556,7 +616,8 @@ class Orchestrator:
         evidence = self._evidence_text()
         convo = "\n\n".join(f"{m['role']}: {m['content'][:1500]}" + (f"\nBlocks shown: {m['ui'][:6000]}" if m.get("ui") else "")
                             for m in history[-6:])
-        user = (f"Conversation so far:\n{convo or '(none)'}\n\nEvidence:\n{evidence or '(none)'}\n\n"
+        gap = f"Missing information (leave it out, never estimate it): {'; '.join(self.missing)}\n\n" if self.missing else ""
+        user = (f"Conversation so far:\n{convo or '(none)'}\n\nEvidence:\n{evidence or '(none)'}\n\n{gap}"
                 f"User request:\n{question}\n\nText answer already shown:\n{answer[:3000]}")
         try:
             spec = self.gw.structured(self.ctx, "ui", prompts.UI, [{"role": "user", "content": user}], genui.UISpec,
@@ -600,6 +661,18 @@ class Orchestrator:
                 "- **Upload documents** under **Documents** (policies, contracts, reports) to ask about their contents.\n\n"
                 "If a source exists but you can't see it, ask a workspace admin for access.")
 
+    def _missing_data(self, plan: Plan) -> dict:
+        """Say exactly what is missing. Related questions are offered, never answered in place of the one asked."""
+        related = [a.strip()[:300] for a in (plan.brief.alternatives if plan.brief else []) if a and a.strip()][:3]
+        msg = "I can't answer this from the data sources available to you."
+        if self.missing:
+            msg += " They don't include:\n\n" + "\n".join(f"- {m}" for m in self.missing)
+        if self.scope.can_add_sources:
+            msg += "\n\nTo get an answer, add a database or document that contains this."
+        if related and self.scope.generate_ui:
+            msg += "\n\nThe related questions below can be answered from your data."
+        return self._finish(msg, "abstained", plan.intent, related=related)
+
     def _abstain(self, intent: str) -> dict:
         failed = [q for q in self.sql if q.status != "ok"]
         if failed:
@@ -628,8 +701,8 @@ class Orchestrator:
         return self._finish(msg, "no_model", "", suggestions=False)
 
     def _finish(self, content: str, status: str, intent: str, verification: dict | None = None, ttft=None,
-                suggestions: bool = True) -> dict:
-        sugg: list[str] = []
+                suggestions: bool = True, related: list[str] | None = None) -> dict:
+        sugg: list[str] = related or []
         if suggestions and status == "ok" and self.gw.enabled_for(self.ctx):
             try:
                 s = self.gw.structured(self.ctx, "suggest", prompts.SUGGEST,

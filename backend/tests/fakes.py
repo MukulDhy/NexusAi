@@ -14,6 +14,7 @@ SQL_RULES = [
     (r"revenue", "SELECT ROUND(SUM(oi.quantity*oi.unit_price-oi.discount),2) AS revenue FROM orders o "
                  "JOIN order_items oi ON oi.order_id=o.order_id WHERE o.status='completed'"),
     (r"category", "SELECT c.name AS category, COUNT(*) AS products FROM products p JOIN categories c ON c.category_id=p.category_id GROUP BY c.name"),
+    (r"no matches", "SELECT order_id, status FROM orders WHERE status = 'no_such_status'"),
     (r"broken", "SELECT no_such_column FROM orders"),
     (r"headcount|employee", None),
 ]
@@ -99,6 +100,18 @@ class RuleProvider:
         if re.search(r"flowchart|\brent\b", msg):
             return {"intent": "general", "tasks": [], "visual": True}
         conn = re.search(r"id=([0-9a-f-]{36})", user)
+        if "bus route" in msg:  # misbehaves on purpose: says "none" but still plans a substitute query
+            return {"intent": "data", "coverage": "none", "missing": ["bus routes"], "visual": "chart" in msg,
+                    "tasks": [{"tool": "sql", "question": "revenue", "connection_id": conn.group(1)}],
+                    "brief": {"goal": "Find the latest bus route", "period": {"mode": "default"}, "assumptions": ["No bus data"],
+                              "alternatives": ["What is our monthly revenue?"]}}
+        if "industry average" in msg:
+            return {"intent": "data", "coverage": "partial", "missing": ["the industry average"],
+                    "tasks": [{"tool": "sql", "question": "revenue", "connection_id": conn.group(1)}],
+                    "brief": {"goal": "Compare revenue with the industry"}}
+        if "no matches" in msg:
+            return {"intent": "data", "tasks": [{"tool": "sql", "question": msg, "connection_id": conn.group(1)}],
+                    "brief": {"goal": "Find orders", "filters": ["Status no_such_status"]}}
         if "which report" in msg:
             return {"intent": "clarify", "clarification": "Which one?", "form": [
                 {"label": "Region", "kind": "select", "options": ["North", "South"]}, {"label": "Bad", "kind": "laser"}]}

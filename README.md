@@ -3,6 +3,7 @@
 > **What is switched on in this branch:** home, database connections with schema selection, documents, chat and your AI key. Dashboards, reports, automations, research, approvals, team, billing and audit pages are off in [backend/config/features.json](backend/config/features.json); set one to `true` and its page and menu entry come back.
 >
 > - **Understanding the question:** before querying, the planner reads the permitted tables, metrics and document titles and returns a brief ([backend/app/ai/brief.py](backend/app/ai/brief.py)). If time matters and no period was given, the answer covers 1 January to today and says so. **Adjust** under the brief changes the period, split or filters.
+> - **Missing data:** the planner lists what no source holds. If the main fact is missing, the server runs no query, names the gap and suggests related questions. If only part is missing, that part is stated and the rest is answered.
 > - **Generated UI:** charts, diagrams, tables, timelines, checklists and input forms are drawn under the answer. The model returns data for known blocks ([backend/app/ai/genui.py](backend/app/ai/genui.py)), the server validates it, and [GenUI.tsx](frontend/src/components/GenUI.tsx) renders it. Charts of database results use the executed rows; figures the AI estimated are labelled.
 >
 > The rest of this README describes the full product.
