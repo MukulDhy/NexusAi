@@ -16,5 +16,5 @@ Deployments differ in what they want to offer. An operator may not want web rese
 
 ## Consequences
 - Adding a feature means adding a registry entry, a gate, and a line in `features.json` and the guide.
-- Some gates are intentionally narrow. Turning off `documents` blocks document management but not search over what is already indexed. Turning off `personal_ai_keys` blocks the key screen but not keys already saved. Turning off `approvals` makes the two actions that need an approval unusable. These are documented in the guide, and could be tightened later.
-- The Docker image doesn't ship the JSON file, so containerised deployments mount one or use the console.
+- Some gates are intentionally narrow. Turning off `personal_ai_keys` blocks the key screen but not keys already saved. Turning off `approvals` makes the two actions that need an approval unusable. These are documented in the guide, and could be tightened later.
+- The Docker image ships the JSON file with every feature on. Deployments mount their own file or use the console to change it.

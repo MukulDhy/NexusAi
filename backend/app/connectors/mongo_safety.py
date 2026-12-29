@@ -64,11 +64,11 @@ def _check_pipeline(pipeline, db: str, schema_map: dict, all_fields: dict, used:
         if op == "$lookup":
             if not isinstance(spec, dict) or not isinstance(spec.get("from"), str):
                 raise SQLPolicyError("$lookup needs a 'from' collection name.")
-            target = spec["from"]
+            target = _without_db(spec["from"], db, schema_map)
             if target not in schema_map.get(db, {}):
                 raise SQLPolicyError(f"Collection '{target}' does not exist or is not permitted for this data source.")
             used.add(f"{db}.{target}")
-            spec = dict(spec)
+            spec = {**spec, "from": target}
             sub = _check_pipeline(spec.get("pipeline", []), db, schema_map, all_fields, used, depth + 1)
             if _restricted(db, target, schema_map, all_fields):
                 sub = [{"$project": _projection(schema_map[db][target])}] + sub
@@ -80,6 +80,12 @@ def _check_pipeline(pipeline, db: str, schema_map: dict, all_fields: dict, used:
             spec = {k: _check_pipeline(v, db, schema_map, all_fields, used, depth + 1) for k, v in spec.items()}
         out.append({op: spec})
     return out
+
+
+def _without_db(name: str, db: str, schema_map: dict) -> str:
+    """"shop.orders" -> "orders". The schema shows both parts, so models often write both. A collection whose own name has a dot comes first."""
+    short = name.removeprefix(f"{db}.")
+    return short if name not in schema_map.get(db, {}) and short in schema_map.get(db, {}) else name
 
 
 def _restricted(db: str, coll: str, schema_map: dict, all_fields: dict) -> bool:
@@ -106,6 +112,9 @@ def validate_mongo(text: str, schema_map: dict, *, max_rows: int, default_schema
         raise SQLPolicyError("collection is required.")
     if not isinstance(db, str):
         raise SQLPolicyError("database must be a string.")
+    if not q.get("database"):  # "sales.orders" without a database field names both
+        db = next((d for d in schema_map if coll not in schema_map.get(db, {}) and _without_db(coll, d, schema_map) != coll), db)
+    coll = _without_db(coll, db, schema_map)
     if coll not in schema_map.get(db, {}):
         raise SQLPolicyError(f"Collection '{db}.{coll}' does not exist or is not permitted for this data source.")
     pipeline = q.get("pipeline", [])

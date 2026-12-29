@@ -315,6 +315,8 @@ class Message(Base):
     # suggestions, status. See app.ai.orchestrator.AnswerPayload.
     payload: Mapped[dict] = mapped_column(JSONB, default=dict)
     run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # Developer trace (app.ai.trace): large, so only loaded when asked for. Deleted with the message.
+    trace: Mapped[list | None] = mapped_column(JSONB, nullable=True, deferred=True)
     feedback: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1 | -1
     feedback_comment: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = ts()
@@ -599,7 +601,7 @@ class UserAIKey(Base):
     __table_args__ = (UniqueConstraint("user_id", "provider"),)
     id: Mapped[uuid.UUID] = uuid_pk()
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    provider: Mapped[str] = mapped_column(String(32))  # anthropic | openai | gemini | openrouter | ollama
+    provider: Mapped[str] = mapped_column(String(32))  # anthropic | openai | gemini | groq | openrouter | ollama
     secret_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # {"api_key": ...}
     key_hint: Mapped[str] = mapped_column(String(16), default="")  # last 4 characters, for display only
     base_url: Mapped[str] = mapped_column(String(500), default="")

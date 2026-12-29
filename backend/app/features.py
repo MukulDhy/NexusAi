@@ -57,6 +57,7 @@ FEATURES: list[Feature] = [
     Feature("audit_log", "Audit log viewer", "View and verify the audit log. Audit events are always recorded.", "Governance"),
     Feature("team_invites", "Team invitations", "Invite people to a workspace.", "Governance"),
     Feature("billing", "Billing & plans", "Plan and usage pages.", "Governance"),
+    Feature("developer_panel", "Developer panel", "Show owners and admins the prompts, SQL, results and logs behind each answer.", "Governance", default=False),
     Feature("personal_ai_keys", "Personal AI keys", "Let users bring their own model-provider keys.", "Governance"),
 ]
 REGISTRY: dict[str, Feature] = {f.key: f for f in FEATURES}

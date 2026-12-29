@@ -12,6 +12,7 @@ const BLURB: Record<string, string> = {
   anthropic: "Claude models from Anthropic.",
   openai: "GPT models from OpenAI.",
   gemini: "Gemini models from Google AI Studio.",
+  groq: "Open models such as GPT-OSS, served very fast. Low plans allow few tokens per minute.",
   openrouter: "One key for hundreds of models from many providers.",
   ollama: "Open models running on your own machine or server. No key needed.",
 };

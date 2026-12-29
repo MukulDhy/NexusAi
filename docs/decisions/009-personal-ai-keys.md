@@ -9,7 +9,7 @@ The product must work with no model provider configured and should not make an o
 - Each user stores their own provider key under Settings → AI keys (`/v1/me/ai-keys`, table `user_ai_keys`, migration 0002). One key per user and provider, one active at a time.
 - Keys are encrypted at rest with the same Fernet/HKDF scheme as data-source passwords, never returned (only a four-character hint), never put in prompts, and redacted in logs.
 - When a run starts for a user, the gateway uses that user's active key for every model call in that run, whichever workspace they are in. Otherwise it falls back to the optional deployment-wide provider, then to no-model mode.
-- Gemini, OpenRouter and Ollama use the OpenAI wire format through one adapter. The adapter sends `max_completion_tokens` only to `api.openai.com`.
+- Gemini, Groq, OpenRouter and Ollama use the OpenAI wire format through one adapter. The adapter sends `max_completion_tokens` only to `api.openai.com` and `api.groq.com`.
 - Ollama needs an address. It must be http(s) with no embedded credentials and must not resolve to link-local, unspecified or multicast addresses. `NEXUS_AI_ALLOW_CUSTOM_BASE_URLS=false` disables custom addresses.
 - Embeddings keep using the server setting, so retrieval stays consistent across users.
 

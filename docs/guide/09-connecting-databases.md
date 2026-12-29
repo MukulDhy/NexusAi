@@ -236,7 +236,7 @@ Open the source and change the details. Leave the password empty to keep the sto
 | Atlas connection fails | SRV is off, the IP isn't in Network Access, or the auth database is not `admin`. |
 | Tables you expect are missing | Their schema or database wasn't ticked, or a table allow-list excludes them. |
 | Connection works in a database tool but not here | The tool runs on your computer and NexusAI runs on a server. The server needs access too. |
-| Free plan limit | The Free plan allows 1 connection. Upgrade under Billing. |
+| Free plan limit | The Free plan allows 10 connections. Delete an unused one, or upgrade under Billing. |
 
 Error messages never include your password.
 

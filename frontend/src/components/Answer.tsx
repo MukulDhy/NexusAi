@@ -1,16 +1,19 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Code2, Copy, Download, ExternalLink, FileText, Globe,
-  LayoutDashboard, Loader2, RefreshCw, ThumbsDown, ThumbsUp, XCircle,
+  Loader2, RefreshCw, Terminal, ThumbsDown, ThumbsUp, XCircle,
 } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { api, download } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { devlog } from "../lib/devlog";
+import { Brief } from "./Brief";
 import { ChartView, DataTable } from "./Chart";
+import { GenUI } from "./GenUI";
 import { AnswerMarkdown } from "./Markdown";
-import { Button, Modal, Select, errMsg, useToast } from "./ui";
+import { SaveToDashboard } from "./SaveToDashboard";
+import { Button, Modal, errMsg, useToast } from "./ui";
 
 export type Step = { id: string; label: string; status: string; detail?: string; duration_ms?: number };
 
@@ -43,10 +46,10 @@ export function Steps({ steps, live }: { steps: Step[]; live?: boolean }) {
   );
 }
 
-export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: string; highlight?: boolean }) {
+export function SqlArtifact({ q, messageId, highlight, charted }: { q: any; messageId?: string; highlight?: boolean; charted?: boolean }) {
   const [showSql, setShowSql] = useState(false);
-  const [save, setSave] = useState(false);
-  const { feature } = useAuth();
+  // When a generated visual already draws this query, its rows stay folded away and the visual has the save button.
+  const [showData, setShowData] = useState(!charted);
   return (
     <div id={`art-${q.id}`} className={clsx("mt-3 rounded-xl border bg-surface p-3", highlight ? "border-brand-500 ring-2 ring-brand-100" : "border-slate-200")}>
       <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
@@ -55,13 +58,16 @@ export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: s
           <div className="text-sm font-medium text-slate-800">{q.question}</div>
         </div>
         <div className="flex gap-1.5">
-          <button onClick={() => setShowSql(!showSql)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><Code2 className="h-3.5 w-3.5" /> SQL</button>
-          {messageId && q.status === "ok" && feature("dashboards") && <button onClick={() => setSave(true)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><LayoutDashboard className="h-3.5 w-3.5" /> Save to dashboard</button>}
+          {charted && <button aria-expanded={showData} onClick={() => setShowData(!showData)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">{showData ? "Hide data" : "Show data"}</button>}
+          {q.sql && <button onClick={() => setShowSql(!showSql)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"><Code2 className="h-3.5 w-3.5" /> SQL</button>}
+          {messageId && q.status === "ok" && q.sql && !charted && <SaveToDashboard messageId={messageId} sqlId={q.id} defaultTitle={q.question} />}
         </div>
       </div>
       {showSql && <pre className="mb-2 max-h-60 overflow-auto rounded-lg bg-ink-900 p-3 text-xs text-ink-100">{q.sql || "—"}</pre>}
       {q.status !== "ok" ? (
         <div className="rounded-lg bg-red-50 p-2.5 text-sm text-red-800">This query could not be completed: {q.error || q.status}{q.attempts > 1 ? ` (after ${q.attempts} attempts)` : ""}</div>
+      ) : !showData ? null : charted ? (
+        <DataTable columns={q.columns} rows={q.rows} />
       ) : q.chart ? (
         <ChartView spec={q.chart} />
       ) : (
@@ -73,53 +79,12 @@ export function SqlArtifact({ q, messageId, highlight }: { q: any; messageId?: s
         </div>
       )}
       {q.assumptions?.length > 0 && <div className="mt-1 text-[11px] text-slate-500">Assumptions: {q.assumptions.join("; ")}</div>}
-      {save && messageId && <SaveToDashboard open onClose={() => setSave(false)} messageId={messageId} sqlId={q.id} defaultTitle={q.question} />}
     </div>
   );
 }
 
-function SaveToDashboard({ open, onClose, messageId, sqlId, defaultTitle }: { open: boolean; onClose: () => void; messageId: string; sqlId: string; defaultTitle: string }) {
-  const toast = useToast();
-  const nav = useNavigate();
-  const qc = useQueryClient();
-  const dashes = useQuery<any[]>({ queryKey: ["dashboards"], queryFn: () => api.get("/v1/dashboards") });
-  const editable = (dashes.data || []).filter((d) => d.can_edit);
-  const [dash, setDash] = useState("");
-  const [newName, setNewName] = useState("");
-  const [title, setTitle] = useState(defaultTitle.slice(0, 200));
-  const m = useMutation({
-    mutationFn: async () => {
-      let id = dash;
-      if (!id) id = (await api.post("/v1/dashboards", { name: newName || "My dashboard" })).id;
-      await api.post(`/v1/dashboards/${id}/widgets`, { title, message_id: messageId, sql_id: sqlId });
-      return id;
-    },
-    onSuccess: (id) => {
-      toast("Widget added.");
-      qc.invalidateQueries({ queryKey: ["dashboards"] });
-      onClose();
-      nav(`/app/dashboards/${id}`);
-    },
-    onError: (e) => toast(errMsg(e), "error"),
-  });
-  return (
-    <Modal open={open} onClose={onClose} title="Save to dashboard" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => m.mutate()} loading={m.isPending}>Save</Button></>}>
-      <div className="space-y-3">
-        <label className="block text-sm"><span className="mb-1 block font-medium text-slate-700">Widget title</span>
-          <input className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-        <Select label="Dashboard" value={dash} onChange={(e) => setDash(e.target.value)}>
-          <option value="">+ New dashboard</option>
-          {editable.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </Select>
-        {!dash && <label className="block text-sm"><span className="mb-1 block font-medium text-slate-700">New dashboard name</span>
-          <input className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="My dashboard" value={newName} onChange={(e) => setNewName(e.target.value)} /></label>}
-        <p className="text-xs text-slate-500">The widget stores the validated SQL and re-runs it on refresh, so it always shows current data.</p>
-      </div>
-    </Modal>
-  );
-}
-
 export function CitationPanel({ cite, onClose }: { cite: any; onClose: () => void }) {
+  const { feature } = useAuth();
   if (!cite) return null;
   const isWeb = !!cite.url;
   return (
@@ -133,7 +98,7 @@ export function CitationPanel({ cite, onClose }: { cite: any; onClose: () => voi
         <div className="mt-4">
           {isWeb ? (
             <a href={cite.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-brand-600">Open page <ExternalLink className="h-3.5 w-3.5" /></a>
-          ) : (
+          ) : feature("documents") && (
             <Link to={`/app/documents/${cite.document_id}?chunk=${cite.chunk_id}`} className="inline-flex items-center gap-1 text-brand-600">Open in document viewer <ExternalLink className="h-3.5 w-3.5" /></Link>
           )}
         </div>
@@ -192,11 +157,15 @@ function summarize(a: any) {
 
 export function AnswerBody({ content, payload, messageId, onSuggest }: { content: string; payload: any; messageId?: string; onSuggest?: (s: string) => void }) {
   const { cite, setCite, hl, onCite } = useCitationHandler(payload);
+  const suggest = !!useAuth().org?.settings.suggestions_enabled; // also hides those saved with older answers
   const p = payload || {};
+  const ui: any[] = p.ui || [];
   return (
     <div>
+      {p.brief && <Brief brief={suggest ? p.brief : { ...p.brief, alternatives: [] }} onAsk={onSuggest} />}
       <AnswerMarkdown text={content} onCite={onCite} />
-      {(p.sql || []).map((q: any) => <SqlArtifact key={q.id} q={q} messageId={messageId} highlight={hl === q.id} />)}
+      <GenUI blocks={ui} messageId={messageId} onSubmit={onSuggest} />
+      {(p.sql || []).map((q: any) => <SqlArtifact key={q.id} q={q} messageId={messageId} highlight={hl === q.id} charted={ui.some((b) => b.source === q.id)} />)}
       <Analysis items={p.analysis} />
       {(p.citations?.length > 0 || p.web?.length > 0) && (
         <div className="mt-3">
@@ -220,7 +189,7 @@ export function AnswerBody({ content, payload, messageId, onSuggest }: { content
           {p.verification?.invalid_citations?.length > 0 && <div className="mt-0.5"><b>Removed citations</b> to non-existent sources: {p.verification.invalid_citations.join(", ")}</div>}
         </div>
       )}
-      {onSuggest && p.suggestions?.length > 0 && (
+      {suggest && onSuggest && p.suggestions?.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {p.suggestions.map((s: string) => <button key={s} onClick={() => onSuggest(s)} className="rounded-full border border-brand-100 bg-brand-50 px-3 py-1 text-xs text-brand-700 hover:bg-brand-100">{s}</button>)}
         </div>
@@ -231,7 +200,7 @@ export function AnswerBody({ content, payload, messageId, onSuggest }: { content
 }
 
 export function AnswerActions({ msg, isLast, onRegenerate }: { msg: any; isLast: boolean; onRegenerate: () => void }) {
-  const { feature } = useAuth();
+  const { can, feature } = useAuth();
   const toast = useToast();
   const [fb, setFb] = useState<number | null>(msg.feedback ?? null);
   const [copied, setCopied] = useState(false);
@@ -254,6 +223,7 @@ export function AnswerActions({ msg, isLast, onRegenerate }: { msg: any; isLast:
       <button title="Helpful" aria-label="Mark helpful" aria-pressed={fb === 1} className={clsx("rounded p-1 hover:bg-slate-100", fb === 1 ? "text-emerald-600" : "hover:text-slate-600")} onClick={() => send(fb === 1 ? 0 : 1)}><ThumbsUp className="h-4 w-4" /></button>
       <button title="Not helpful" aria-label="Mark not helpful" aria-pressed={fb === -1} className={clsx("rounded p-1 hover:bg-slate-100", fb === -1 ? "text-red-600" : "hover:text-slate-600")} onClick={() => (fb === -1 ? send(0) : setAskWhy(true))}><ThumbsDown className="h-4 w-4" /></button>
       {isLast && <button title="Regenerate" aria-label="Regenerate answer" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={onRegenerate}><RefreshCw className="h-4 w-4" /></button>}
+      {feature("developer_panel") && can("ai.configure") && <button title="Show what happened behind this answer" aria-label="Show developer log" className="rounded p-1 hover:bg-slate-100 hover:text-slate-600" onClick={() => { devlog.show(msg.id); devlog.toggle(true); }}><Terminal className="h-4 w-4" /></button>}
       {u && (u.model_calls > 0) && <span className="ml-2 text-[11px]">{u.model_calls} model call{u.model_calls === 1 ? "" : "s"} · {(u.tokens_in + u.tokens_out).toLocaleString()} tokens · ${u.cost_usd.toFixed(4)}</span>}
       <Modal open={askWhy} onClose={() => setAskWhy(false)} title="What went wrong?" footer={<><Button variant="secondary" onClick={() => setAskWhy(false)}>Cancel</Button><Button onClick={() => { send(-1, comment); setAskWhy(false); }}>Send feedback</Button></>}>
         <textarea className="h-24 w-full rounded-lg border border-slate-300 p-2 text-sm" placeholder="Optional: wrong numbers, missing context, wrong source…" value={comment} onChange={(e) => setComment(e.target.value)} />

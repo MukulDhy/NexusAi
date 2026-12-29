@@ -69,7 +69,7 @@ def generate_report(ctx: jobs.JobContext) -> dict:
         run_id, prompt, ai, owner_id = run.id, rep.prompt, (org.settings or {}).get("ai", {}), rep.created_by
         rep.status = "generating"
     gw = get_gateway()
-    rctx = RunContext(org_id=ctx.org_id, run_id=run_id, org_ai_settings=ai, max_model_calls=80, user_id=owner_id)
+    rctx = RunContext(org_id=ctx.org_id, run_id=run_id, org_ai_settings=ai, max_model_calls=120, user_id=owner_id)
     try:
         ctx.progress(5, "Planning report")
         plan = gw.structured(rctx, "report", REPORT_PLAN, [{"role": "user", "content": prompt}], ReportPlan)
@@ -95,8 +95,7 @@ def generate_report(ctx: jobs.JobContext) -> dict:
                                           "web": payload.get("web", []), "assumptions": payload.get("assumptions", [])})
         ctx.progress(85, "Writing executive summary")
         findings = "\n\n".join(sections)
-        summary = gw.complete(rctx, "report", REPORT_SUMMARY, [{"role": "user", "content": f"Request: {prompt}\n\nFindings:\n{findings}"}],
-                              max_tokens=2500).text
+        summary = gw.complete(rctx, "report", REPORT_SUMMARY, [{"role": "user", "content": f"Request: {prompt}\n\nFindings:\n{findings}"}]).text
         sources = []
         for sec in artifacts["sections"]:
             for c in sec["citations"]:

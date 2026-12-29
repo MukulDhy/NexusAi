@@ -3,7 +3,7 @@
 ## What it is
 NexusAI is a multi-tenant business-intelligence assistant. You connect your databases and upload business documents (policies, contracts, reports). Then you ask questions in plain language, such as *"Why did Electronics revenue fall in Q3 2026?"*. NexusAI plans an investigation, queries your data read-only, searches your documents, and writes an answer. Every number comes with the SQL, sources and assumptions behind it, so you can check it.
 
-From answers you can build dashboards, reports and scheduled automations. Admin controls cover roles, approvals, quotas, a tamper-evident audit log and an admin console where administrators switch features on and off.
+Answers can include charts, diagrams, timelines, checklists and forms. From answers you can build dashboards, reports and scheduled automations. Admin controls cover roles, approvals, quotas, a tamper-evident audit log and an admin console where administrators switch features on and off.
 
 ## Who it is for
 - **Business users and analysts** who want answers without writing SQL.
@@ -23,8 +23,8 @@ From answers you can build dashboards, reports and scheduled automations. Admin 
 |---|---|
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, a PostgreSQL-backed job queue |
 | App database | PostgreSQL 16 with pgvector (tenants, documents, vectors, runs, audit) |
-| Frontend | React 19, Vite, Tailwind CSS v4, TanStack Query, React Router, Recharts (landing page, setup wizard, app, admin console) |
-| AI providers | Claude (Anthropic), OpenAI, Google Gemini, OpenRouter, Ollama, or any OpenAI-compatible server |
+| Frontend | React 19, Vite, Tailwind CSS v4, TanStack Query, React Router, Recharts, Mermaid (landing page, setup wizard, app, admin console) |
+| AI providers | Claude (Anthropic), OpenAI, Google Gemini, Groq, OpenRouter, Ollama, or any OpenAI-compatible server |
 | Data sources | PostgreSQL, MySQL/MariaDB, Microsoft SQL Server, MongoDB |
 | Packaging | Docker Compose (database, API, worker, web) |
 

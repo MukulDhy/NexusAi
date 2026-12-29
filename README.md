@@ -4,6 +4,15 @@ NexusAI is a multi-tenant business-intelligence assistant. It connects to Postgr
 
 It is a modular monolith: a FastAPI backend with an in-process or separate job worker, a React single-page app, and PostgreSQL with pgvector for everything stored, including vectors.
 
+## How the chat works
+
+- **Understanding the question:** before querying, the planner reads the permitted tables, metrics and document titles and returns a brief ([backend/app/ai/brief.py](backend/app/ai/brief.py)). If time matters and no period was given, the answer covers 1 January to today and says so. **Adjust** under the brief changes the period, split or filters.
+- **Missing data:** the planner lists what no source holds. If the main fact is missing, the server runs no query and names the gap (plus related questions, if suggested questions are switched on). If only part is missing, that part is stated and the rest is answered.
+- **Questions that build on each other:** a task that needs another task's answer waits for it and gets the real result. Independent tasks still run at the same time. If the needed answer is missing, the dependent task is skipped and says why.
+- **Checked queries:** every query is checked for common mistakes before it runs, such as counting cancelled orders or counting rows twice ([backend/app/ai/query_check.py](backend/app/ai/query_check.py)).
+- **Generated UI:** charts, diagrams, tables, timelines, checklists and input forms are drawn under the answer. The model returns data for known blocks ([backend/app/ai/genui.py](backend/app/ai/genui.py)), the server validates it, and [GenUI.tsx](frontend/src/components/GenUI.tsx) renders it. Charts of database results use the executed rows; figures the AI estimated are labelled. A chart drawn from a query can be saved to a dashboard, where it can be refreshed.
+- **Developer panel:** owners and admins see the prompts, SQL, results and log lines behind each of their answers (**Developer** in the top bar).
+
 ## Quick start (local development)
 
 Requirements: [uv](https://docs.astral.sh/uv/) and Node 22. Docker is optional.
@@ -41,7 +50,7 @@ Open http://localhost:5173 (the landing page), choose **Get started free**, crea
 
 ### Enabling AI
 
-NexusAI ships with no default model provider. Each user adds their own key in **Settings → AI keys** (also offered during setup): Claude (Anthropic), OpenAI, Google Gemini, OpenRouter, or a self-hosted Ollama server. A key belongs to that user only. It is encrypted at rest, never returned to the browser, and used only for that user's own chat, reports, dashboards and evaluations, in any workspace they belong to. "Check key & load models" validates the key against the provider and lists its models.
+NexusAI ships with no default model provider. Each user adds their own key in **Settings → AI keys** (also offered during setup): Claude (Anthropic), OpenAI, Google Gemini, Groq, OpenRouter, or a self-hosted Ollama server. A key belongs to that user only. It is encrypted at rest, never returned to the browser, and used only for that user's own chat, reports, dashboards and evaluations, in any workspace they belong to. "Check key & load models" validates the key against the provider and lists its models.
 
 Without a key, everything except AI generation still works: document search returns the matching passages without synthesis, and the query runner, dashboards from SQL, documents and admin features all run.
 
@@ -57,7 +66,7 @@ NEXUS_ANTHROPIC_API_KEY=...      # smart: claude-opus-5-5, fast: claude-haiku-5-
 Web research also needs `NEXUS_SEARCH_PROVIDER` (tavily, brave or searxng) and its key, plus the **Settings → AI & research** toggle in each workspace.
 
 ### Feature switches
-Every major feature (chat, documents, web research, dashboards, reports, exports, automations, approvals, evaluations, each database engine, demo data, audit viewer, invitations, billing, personal AI keys) can be switched off. Platform defaults are in [backend/config/features.json](backend/config/features.json) (override the path with `NEXUS_FEATURES_FILE`). Platform admins and workspace owners/admins change them in the **Admin console** (`/app/admin-console`). A feature is active only when both the platform and the workspace allow it. To make yourself a platform admin:
+Every major feature (chat, documents, web research, dashboards, reports, exports, automations, approvals, evaluations, each database engine, demo data, audit viewer, invitations, billing, developer panel, personal AI keys) can be switched off. Platform defaults are in [backend/config/features.json](backend/config/features.json) (override the path with `NEXUS_FEATURES_FILE`). Platform admins and workspace owners/admins change them in the **Admin console** (`/app/admin-console`). A feature is active only when both the platform and the workspace allow it. To make yourself a platform admin:
 
 ```sql
 UPDATE users SET is_platform_admin = true WHERE email = 'you@example.com';
@@ -93,11 +102,11 @@ The demo connection uses a dedicated `nexus_readonly` role with SELECT-only gran
 ## Testing
 
 ```bash
-cd backend && uv run pytest -q                              # 136 passed, 3 skipped; needs the db container
+cd backend && uv run pytest -q                              # 367 passed, 3 skipped; needs the db container
 cd frontend && npm run typecheck && npm run build
 ```
 
-Tests run against the `nexus_test` database with a deterministic fake model. No provider key is needed and no network calls are made. They cover auth, tenancy isolation, SQL safety, multi-database connectors, personal AI keys, ingestion, chat orchestration, approvals, automations, dashboards, reports, billing, audit immutability, feature switches and the monitoring and audit endpoints. The 3 skipped tests are live MySQL, SQL Server and MongoDB checks that need `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO`.
+Tests run against the `nexus_test` database with a deterministic fake model. No provider key is needed and no network calls are made. They cover auth, tenancy isolation, SQL safety, multi-database connectors, personal AI keys, ingestion, chat orchestration (including query checks, missing data, dependent tasks, generated visuals and web research), the developer panel, approvals, automations, dashboards, reports, billing, audit immutability, feature switches and the monitoring and audit endpoints. The 3 skipped tests are live MySQL, SQL Server and MongoDB checks that need `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO`.
 
 Model-quality evaluations, such as NL→SQL accuracy against gold queries, retrieval recall, cited answers and agent routing, run from **Monitoring → Evaluations** once a model is configured. See [backend/app/evals](backend/app/evals).
 
@@ -114,7 +123,7 @@ uv export --locked --no-hashes --no-dev --no-emit-project -o requirements.txt   
 ## Deployment notes
 
 - Set `NEXUS_ENV=production`, a strong `NEXUS_SECRET_KEY`, and `NEXUS_COOKIE_SECURE=true`. Serve over HTTPS. The API refuses to start in production without these.
-- Run migrations (`alembic upgrade head`, five so far) on every upgrade.
+- Run migrations (`alembic upgrade head`, six so far) on every upgrade.
 - Run the API with `NEXUS_RUN_WORKER_IN_PROCESS=false` and one or more `python -m app.worker` processes. The queue uses `SKIP LOCKED`, so workers scale horizontally.
 - Back up PostgreSQL, including the audit log, and the document storage volume (`NEXUS_STORAGE_DIR`).
 - Supported sources: PostgreSQL, MySQL/MariaDB, Microsoft SQL Server and MongoDB. When connecting, the client picks which schemas (or, for MySQL and MongoDB, databases) are included. Only those are discovered, shown to the model, and queryable. The choice can be changed later under Source → Access.
@@ -136,7 +145,7 @@ uv export --locked --no-hashes --no-dev --no-emit-project -o requirements.txt   
 backend/   FastAPI app (app/), Alembic migrations, config/features.json, tests
   app/features.py   feature-switch registry and rules (config/features.json holds platform defaults)
   app/api/          routers, auth & tenancy dependencies, error contract
-  app/ai/           model gateway, orchestrator, SQL agent, retrieval, analytics, research, charts, prompts
+  app/ai/           model gateway, orchestrator, SQL agent, query checks, retrieval, analytics, research, charts, generated UI, developer trace, prompts
   app/connectors/   PostgreSQL, MySQL/MariaDB, SQL Server and MongoDB connectors; SQL and Mongo safety policies
   app/ingestion/    parsers and chunker
   app/services/     jobs, documents, chat, reports, dashboards, automations, approvals, audit, plans, mail, metrics, health

@@ -2,16 +2,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   Activity, Bell, BookOpen, Bot, ChevronsUpDown, ClipboardCheck, Database, FileText, Gauge, Globe, Home, LayoutDashboard,
-  ListChecks, LogOut, Receipt, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Timer, Users,
+  ListChecks, LogOut, Receipt, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Timer, Users,
 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 import { api, fmtDate } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { devlog, useDevlog } from "../lib/devlog";
 import { ThemeToggle } from "../lib/theme";
+import { DevPanel } from "./DevPanel";
 import { Badge, Spinner, useToast } from "./ui";
 
 type Item = { to: string; label: string; icon: any; perm?: string; feature?: string; end?: boolean };
+// Items follow the feature switches (backend/config/features.json): turning a module on brings its entry back.
 const NAV: { title?: string; items: Item[] }[] = [
   { items: [
     { to: "/app", label: "Home", icon: Home, end: true },
@@ -27,7 +30,7 @@ const NAV: { title?: string; items: Item[] }[] = [
     { to: "/app/reports", label: "Reports", icon: FileText, perm: "content.view", feature: "reports" },
     { to: "/app/automations", label: "Automations", icon: Timer, perm: "content.view", feature: "automations" },
   ] },
-  { title: "Operations", items: [
+  { title: "Workspace", items: [
     { to: "/app/approvals", label: "Approvals", icon: ClipboardCheck, perm: "content.view", feature: "approvals" },
     { to: "/app/jobs", label: "Jobs", icon: ListChecks, perm: "jobs.view" },
     { to: "/app/team", label: "Team", icon: Users, perm: "content.view" },
@@ -142,11 +145,15 @@ export default function Layout() {
   const { me, org, can, feature } = useAuth();
   const qc = useQueryClient();
   const nav = useNavigate();
+  const dev = useDevlog().open;
+  const devAllowed = feature("developer_panel") && can("ai.configure");
   const pending = useQuery<any[]>({ queryKey: ["approvals", "pending"], queryFn: () => api.get("/v1/approvals?status=pending"), refetchInterval: 60_000, enabled: can("content.view") && feature("approvals") });
   const logout = async () => {
     await api.post("/v1/auth/logout").catch(() => {});
-    qc.clear();
+    // Tell the app first: clearing the cache alone leaves the old user on screen, and /login then sends them back.
     qc.setQueryData(["me"], null);
+    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+    devlog.reset(); // the next person to sign in on this tab must not see these calls
     nav("/login", { replace: true });
   };
   return (
@@ -181,11 +188,12 @@ export default function Layout() {
         <header className="flex h-14 shrink-0 items-center justify-end gap-2 border-b border-slate-200 bg-surface/90 px-5 backdrop-blur">
           {can("chat.use") && feature("chat") && (
             <Link to="/app/chat" className="mr-auto inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-500 transition hover:border-brand-500 hover:bg-surface hover:text-slate-800">
-              <Sparkles className="h-4 w-4 text-brand-500" /> Ask anything about your data or policies…
+              <Sparkles className="h-4 w-4 text-brand-500" /> Ask anything about your data or documents…
             </Link>
           )}
           {!org?.ai_enabled && feature("personal_ai_keys") && <Link to="/app/settings?tab=ai-keys" title="Add your own API key to turn on AI answers"><Badge color="amber">Add your AI key</Badge></Link>}
           {me?.user.is_platform_admin && <Badge color="violet"><ShieldCheck className="h-3 w-3" /> Platform admin</Badge>}
+          {devAllowed && <button onClick={() => devlog.toggle()} aria-pressed={dev} title="Prompts, SQL, results and API calls" className={clsx("inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs", dev ? "border-brand-500 bg-brand-50 font-medium text-brand-700" : "border-slate-200 text-slate-600 hover:bg-slate-100")}><Terminal className="h-3.5 w-3.5" /> Developer</button>}
           <ThemeToggle />
           <Notifications />
           <div className="mx-1 h-6 w-px bg-slate-200" />
@@ -200,6 +208,7 @@ export default function Layout() {
           <Suspense fallback={<Spinner />}><Outlet /></Suspense>
         </main>
       </div>
+      {dev && devAllowed && <DevPanel />}
     </div>
   );
 }

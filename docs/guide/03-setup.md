@@ -45,13 +45,13 @@ docker compose --profile full up -d --build
 The API container applies migrations and seeds the demo data on first start. The worker runs as its own container. The API image ships `config/features.json` (every feature on). To use your own file, mount it and set `NEXUS_FEATURES_FILE` ([chapter 8](08-admin-console-and-feature-switches.md)).
 
 ## Add your AI key
-Without a key, search and dashboards still work, but there are no AI answers. Open **Settings → AI keys** and add a Claude, OpenAI, Gemini, OpenRouter or Ollama key. Details are in [04-configuration.md](04-configuration.md).
+Without a key, search and dashboards still work, but there are no AI answers. Open **Settings → AI keys** and add a Claude, OpenAI, Gemini, Groq, OpenRouter or Ollama key. Details are in [04-configuration.md](04-configuration.md).
 
 ## Check that it works
 1. Sign in, open the demo workspace, and ask: *"Why did Electronics revenue fall in Q3 2026?"*
 2. Run the tests:
 ```bash
-cd backend && uv run pytest -q                               # needs the db container; 136 passed, 3 skipped
+cd backend && uv run pytest -q                               # needs the db container; 367 passed, 3 skipped
 cd frontend && npm run typecheck && npm run build
 ```
 Tests use a deterministic fake model, so they need no key and no network. The 3 skipped tests are live-connector checks that run only when `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO` point at a real server.
@@ -66,7 +66,7 @@ Tests use a deterministic fake model, so they need no key and no network. The 3 
 7. Connect customer databases with a dedicated read-only login.
 8. Make at least one person a platform admin so they can use the platform feature switches: `UPDATE users SET is_platform_admin = true WHERE email = '...';` Decide which features to leave on ([chapter 8](08-admin-console-and-feature-switches.md)).
 9. If you run behind a reverse proxy, make sure the API sees real client addresses (the per-IP login limit depends on it), and don't expose port 8000 directly.
-10. Run migrations (`alembic upgrade head`) on every upgrade. There are five: initial schema, personal AI keys, evaluation runs per workspace, platform settings, and observability (request ids, job history, connection health checks).
+10. Run migrations (`alembic upgrade head`) on every upgrade. There are six: initial schema, personal AI keys, evaluation runs per workspace, platform settings, observability (request ids, job history, connection health checks), and the developer trace saved with each answer. In Docker the API container does this on start.
 
 ## Troubleshooting
 | Problem | Fix |
@@ -75,7 +75,7 @@ Tests use a deterministic fake model, so they need no key and no network. The 3 
 | Can't connect to a cloud database | Allow your server's IP in the provider's network settings (for example Atlas Network Access). |
 | "No AI model is set up for you yet" | Add your key under Settings → AI keys. |
 | Answer says the workspace has no data | Connect a source or upload documents, or create a workspace with demo data. |
-| Free plan limit (1 connection) | Upgrade the plan under Billing. |
+| Free plan limit (10 connections) | Delete an unused source, or upgrade the plan under Billing. |
 | Database won't start | Check Docker is running and port 55432 is free. |
 | Emails don't arrive | In development they are only shown in Settings → Dev mailbox. |
 | "... is turned off by the platform administrator" (403 `feature_disabled`) | A feature switch is off. A workspace admin can check the Admin console. A platform admin can change platform switches. |

@@ -50,6 +50,7 @@ class AISettings(Strict):
 class OrgUpdate(Strict):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     web_research_enabled: bool | None = None
+    suggestions_enabled: bool | None = None
     ai: AISettings | None = None
     data_retention_days: int | None = Field(default=None, ge=7, le=3650)
 
@@ -79,7 +80,8 @@ def _slug(db, name: str) -> str:
 def org_out(o: Organization, role: str | None = None) -> dict:
     st = o.settings or {}
     return {"id": str(o.id), "name": o.name, "slug": o.slug, "plan": o.plan, "role": role,
-            "settings": {"web_research_enabled": bool(st.get("web_research_enabled")), "ai": st.get("ai", {}),
+            "settings": {"web_research_enabled": bool(st.get("web_research_enabled")),
+                         "suggestions_enabled": bool(st.get("suggestions_enabled")), "ai": st.get("ai", {}),
                          "data_retention_days": st.get("data_retention_days")},
             "created_at": o.created_at.isoformat()}
 
@@ -135,10 +137,12 @@ def update_org(body: OrgUpdate, t: Tenant, db: DB):
         t.require(Perm.ORG_MANAGE)
         t.org.name = body.name
     settings = dict(t.org.settings or {})
-    if body.web_research_enabled is not None or body.ai is not None:
+    if body.web_research_enabled is not None or body.suggestions_enabled is not None or body.ai is not None:
         t.require(Perm.AI_CONFIGURE)
     if body.web_research_enabled is not None:
         settings["web_research_enabled"] = body.web_research_enabled
+    if body.suggestions_enabled is not None:
+        settings["suggestions_enabled"] = body.suggestions_enabled
     if body.ai is not None:
         models = set(get_gateway().available_models())
         ai = dict(settings.get("ai", {}))

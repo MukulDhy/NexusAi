@@ -16,6 +16,8 @@ Besides these, two switches are read outside the settings class:
 |---|---|---|
 | `NEXUS_ENV` | `development` | `development`, `test` or `production` |
 | `NEXUS_DATABASE_URL` | `postgresql+psycopg://nexus:nexus_dev_password@localhost:55432/nexus` | App database |
+| `NEXUS_AUTO_LOCAL_DB` | `true` | Development only: if the database can't be reached at startup, run a private local PostgreSQL instead |
+| `NEXUS_LOCAL_DB_PORT` | `55433` | Port of that private database (127.0.0.1 only, no password) |
 | `NEXUS_SECRET_KEY` | dev-only value | 32+ characters. Derives the key that encrypts data-source passwords and personal AI keys. **Required in production.** Keep it stable |
 | `NEXUS_PUBLIC_APP_URL` | `http://localhost:5173` | Used in email links |
 | `NEXUS_CORS_ORIGINS` | `["http://localhost:5173","http://127.0.0.1:5173"]` | Allowed browser origins |
@@ -44,6 +46,7 @@ Limits are kept in memory, per API process. The client IP is the address the ser
 | Claude (Anthropic) | API key | Official SDK |
 | OpenAI | API key | Uses `max_completion_tokens` on `api.openai.com` |
 | Google Gemini | API key | Via Google's OpenAI-compatible endpoint |
+| Groq | API key | Via its OpenAI-compatible endpoint. One question can use more tokens than a low plan allows per minute |
 | OpenRouter | API key | Many models behind one key |
 | Ollama | Server address (http/https) | Self-hosted, no key needed |
 

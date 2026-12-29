@@ -396,7 +396,7 @@ def generate_dashboard_job(ctx: jobs.JobContext) -> dict:
             raise ValueError("No authorized data source is available for this dashboard.")
         conn_id = uuid.UUID(scope.connections[0]["id"])
     gw = get_gateway()
-    rctx = RunContext(org_id=ctx.org_id, org_ai_settings=ai, max_model_calls=40, user_id=uuid.UUID(ctx.payload["user_id"]))
+    rctx = RunContext(org_id=ctx.org_id, org_ai_settings=ai, max_model_calls=60, user_id=uuid.UUID(ctx.payload["user_id"]))
     plan = gw.structured(rctx, "smart", DASH_PROMPT, [{"role": "user", "content": ctx.payload["prompt"]}], DashPlan)
     added, failed = 0, []
     for i, wp in enumerate(plan.widgets):

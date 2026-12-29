@@ -85,3 +85,52 @@ def retype_chart(chart: dict, new_type: str) -> dict:
         raise ValueError("Unsupported chart type")
     rows = [[d.get(c) for c in chart["columns"]] for d in chart.get("data", [])]
     return build_chart(chart["columns"], rows, new_type, chart.get("title", ""))
+
+
+MAX_SLICES = 8  # the palette has eight distinct colours
+
+
+def bind_chart(want: str, columns: list[str], rows: list[list], x: str, y: list[str], series: str | None = None,
+               title: str = "", stacked: bool = False) -> tuple[dict, str]:
+    """Draw the chart type that was asked for when the data allows it. Returns (spec, note); the note tells
+    the user why a different chart is shown."""
+    by_name = {c.lower(): c for c in columns}
+    kinds = dict(zip(columns, column_kinds(columns, rows)))
+    xc = by_name.get(x.lower())
+    ys = [c for c in dict.fromkeys(by_name.get(n.lower()) for n in y) if c and kinds[c] == "number" and c != xc]
+    sc = by_name.get(series.lower()) if series else None
+    if sc in (xc, *ys):
+        sc = None
+
+    if want == "histogram":
+        hist = [ys[0]] if ys else []
+        spec = build_chart(hist or columns, [[r[columns.index(hist[0])]] for r in rows] if hist else rows, "histogram", title)
+        if spec["type"] == "histogram":
+            spec |= {"columns": ["bin", "count"], "kinds": ["text", "number"]}
+        return spec, ""
+    if not xc or not ys or (len(rows) == 1 and want != "bar"):
+        return build_chart(columns, rows, want, title), ""
+
+    data = [dict(zip(columns, r)) for r in rows[:1000]]
+    note, kind = "", want
+    one_per_x = len({d[xc] for d in data}) == len(data)
+    if want in ("pie", "funnel"):
+        if any((d[ys[0]] or 0) < 0 for d in data):
+            kind, note = "bar", f"Shown as bars because a {want} chart can't show negative values."
+        elif len(data) > MAX_SLICES or not one_per_x:
+            kind, note = "bar", f"Shown as bars because a {want} chart is hard to read with more than {MAX_SLICES} parts."
+    elif want == "radar" and not (3 <= len({d[xc] for d in data}) <= 12):
+        kind, note = "bar", "Shown as bars because a radar chart needs 3 to 12 categories."
+    elif want == "scatter" and kinds[xc] != "number":
+        kind, note = "bar", "Shown as bars because a scatter chart needs numbers on both axes."
+    elif want == "heatmap" and not sc:
+        kind, note = "bar", "Shown as bars because a heatmap needs two categories."
+    if kind == "bar" and len({d[xc] for d in data}) > 60:
+        return build_chart(columns, rows, "table", title) | {"type": "table"}, "Shown as a table because there are too many bars to read."
+
+    single = sc or kind in ("pie", "funnel", "scatter", "heatmap")
+    spec = {"title": title, "data": data, "columns": columns, "kinds": list(kinds.values()), "type": kind, "x": xc,
+            "y": ys[:1] if single else ys[:6], "stacked": bool(stacked and kind in ("bar", "area"))}
+    if sc and kind not in ("pie", "funnel", "scatter"):
+        spec["series"] = sc
+    return spec, note

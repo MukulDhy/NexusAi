@@ -118,8 +118,8 @@ def owner_with_org(new_user):
     return make
 
 
-def drain_jobs(max_jobs=100):
-    """Run queued background jobs synchronously."""
+def drain_jobs(max_jobs=2000):
+    """Run queued background jobs synchronously, including those left by earlier tests. The limit only stops endless loops."""
     import app.services.handlers  # noqa: F401
     from app.services.jobs import run_one
 
