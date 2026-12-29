@@ -2,7 +2,7 @@
 
 ## First run
 1. Open the landing page and choose **Get started free**. **Create an account** and verify your email (in development, open Settings → Dev mailbox). After you sign in you go straight to the app, or back to the page you were trying to reach.
-2. The **setup wizard** has five steps: **Workspace → Your AI key → Connect data → Upload policies → Start asking**. You can skip steps and finish them later. Steps for features an administrator has switched off don't appear.
+2. The **setup wizard** has five steps: **Workspace → Your AI key → Connect data → Upload documents → Start asking**. You can skip steps and finish them later. Steps for features an administrator has switched off don't appear.
 3. Tick **Include demo data** to try the product immediately.
 
 ## Connect a database
@@ -18,12 +18,16 @@
 
 ## Ask questions
 - Open **Chat** and type a question. Pin sources if you want to limit where it looks.
+- Check the line above the answer that says how your question was read. Press **Adjust** to change the period, split or filters.
+- Ask for a visual if you want one: *"Show products per category as a pie chart"*, *"Draw a flowchart of our return process"*.
 - Open the steps, SQL and citations to check how the answer was built.
 - Good questions are specific: *"Compare return rates by product category for Q3 2026 and explain the highest one using the refund policy."*
 - Stop a run, edit a question, or regenerate an answer if needed.
 
 ## Build a dashboard
-**Dashboards → New.** Add widgets with SQL, or choose **Generate**. Set the date range, then arrange the widgets.
+The quickest way: ask a question in chat and press **Save to dashboard** under the chart or query result. Pick a dashboard or name a new one. The widget keeps the query, so **Refresh** shows current data.
+
+Or start from **Dashboards → New.** Add widgets with SQL, or choose **Generate**. Set the date range, then arrange the widgets.
 
 ## Create a report
 **Reports → New**, describe what you need, wait for the job to finish, review it, and export (MD, HTML or DOCX). Emailing needs approval.
@@ -38,6 +42,7 @@
 | Approve external actions | Approvals |
 | Check cost and usage | Billing, Monitoring |
 | Investigate a run | Monitoring → Runs & traces |
+| See the prompts and SQL behind your own answer | **Developer** in the top bar |
 | Find what an error caused | Monitoring → Request lookup (paste the Reference) |
 | Check the system and data connections | Monitoring → Health |
 | Prove nothing was tampered with | Audit → Verify now |

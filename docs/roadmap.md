@@ -10,14 +10,16 @@ This page tracks the phased plan, what is implemented and verified, and what is 
 | Beta | Agent orchestration with planning and corrective retrieval, multi-source synthesis, deterministic analytics and forecasting, charts, dashboards, reports with export, automations, approvals, web research, model gateway management, background jobs, admin monitoring, evaluations | Implemented |
 | Post-beta | Multi-database connectors with client-chosen schemas, personal per-user AI keys, redesigned frontend (landing page, setup wizard), security and correctness hardening from code review, and the admin console with platform and workspace feature switches | Implemented |
 | Post-beta: operations | Dark mode (default), database connection guide, and expanded monitoring: tabbed Monitoring page, run traces and debug bundles, request-id lookup, health checks, job attempt history, connection health history, audit filters, summary, verify and export, platform logs, optional Prometheus endpoint (migration 0005) | Implemented |
+| Post-beta: smarter chat | Question brief with a default period, missing-data answers, tasks that depend on each other, query checks before running, generated charts, diagrams and forms, saving those charts to dashboards, developer panel (migration 0006), Groq, optional suggested questions | Implemented |
 | R3 | Knowledge graph, multimodal (OCR and image understanding), analytics code sandbox, MCP/external integrations | Deferred (see below) |
 
 ## Verification performed
 
-- **Backend test suite:** 136 passed, 3 skipped against PostgreSQL with a deterministic fake model. They cover auth flows, tenant isolation, SQL policy (including the CTE and whole-row cases), the MySQL, SQL Server and MongoDB safety layers and query shaping, personal AI keys, document ingestion and versioning, chat orchestration (including abstention, refusal, bounded repair and multi-source answers), approvals and their integrity checks, automation exactly-once scheduling, dashboards and per-viewer filtering, reports, billing idempotency, audit immutability, job visibility, evaluation scoping, and feature switches (platform, workspace, 403 `feature_disabled`). `test_observability.py` (16 tests) covers log redaction, platform-only logs, run traces, request-id lookup and the debug bundle, metric shapes, SQL policy rejection counts (without leaking SQL), workspace isolation, role limits on diagnostics, the `audit_log` switch on the new audit endpoints, job history and stale locks, connection health history, health checks, audit filters, summary, detail, export and verification, sign-in counts scoped to members, platform system and lookup, and the Prometheus endpoint (off by default, protected). The 3 skipped tests are live-connector tests that need `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO`.
+- **Backend test suite:** 367 passed, 3 skipped against PostgreSQL with a deterministic fake model. They cover auth flows, tenant isolation, SQL policy (including the CTE and whole-row cases), the MySQL, SQL Server and MongoDB safety layers and query shaping, personal AI keys, document ingestion and versioning, chat orchestration (including abstention, refusal, bounded repair and multi-source answers), approvals and their integrity checks, automation exactly-once scheduling, dashboards and per-viewer filtering, reports, billing idempotency, audit immutability, job visibility, evaluation scoping, and feature switches (platform, workspace, 403 `feature_disabled`). Newer tests cover the question brief, missing data, dependent tasks, query checks, generated visuals and saving them to a dashboard, web research routing, and the developer trace. `test_observability.py` (16 tests) covers log redaction, platform-only logs, run traces, request-id lookup and the debug bundle, metric shapes, SQL policy rejection counts (without leaking SQL), workspace isolation, role limits on diagnostics, the `audit_log` switch on the new audit endpoints, job history and stale locks, connection health history, health checks, audit filters, summary, detail, export and verification, sign-in counts scoped to members, platform system and lookup, and the Prometheus endpoint (off by default, protected). The 3 skipped tests are live-connector tests that need `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO`.
 - **Frontend:** `tsc` typecheck and production build pass.
 - **End-to-end smoke test** through the dev proxy, without a model provider: register, then create a workspace with demo data. Schema discovery runs (10 tables), a manual query executes and a DELETE is rejected. Seven documents are indexed. Chat streams cited passages in no-model mode. A dashboard widget is built from SQL and the layout is saved. Audit chain verification and the billing and admin endpoints all respond.
-- **Docker:** `docker compose --profile full up` builds and starts db, api, worker and web. The same smoke test passes through nginx on :8080, with migrations applied by the API container and documents indexed by the separate worker container.
+- **Docker:** `docker compose --profile full up` builds and starts db, api, worker and web. The same smoke test passes through nginx on :8080, with migrations applied by the API container and documents indexed by the separate worker container. A first start on an empty volume was checked as well.
+- **Browser check** (headless Chrome, a stand-in model, once by hand): sign in, a generated pie chart, the developer panel, saving the chart to a dashboard, and opening each main page without browser errors.
 
 ## Not yet verified
 
@@ -26,7 +28,7 @@ This page tracks the phased plan, what is implemented and verified, and what is 
 - Model-quality evaluation scores (they need a configured model).
 - Web research against a live search provider.
 - SMTP delivery (development uses the console outbox).
-- Browser-level UI testing. Pages were built against the API contracts and typechecked, but no automated browser tests exist yet.
+- Automated browser tests. There are none yet; the browser check above was done by hand.
 
 ## Known limitations
 
@@ -49,7 +51,7 @@ This page tracks the phased plan, what is implemented and verified, and what is 
 - **Model error grouping:** model errors in the breakdown are grouped by the first 100 characters of the error text, so similar errors can appear as separate rows.
 - **SQL policy rejection history** starts when migration 0005 was applied. Earlier blocked queries are not counted.
 - **Scheduling:** cron is evaluated in UTC.
-- **Feature switches:** switching off `personal_ai_keys` does not remove keys users already saved (they are still used). Switching off `documents` does not stop answers from using indexed documents. Existing data sources keep working when `data_connections` or a `connector.*` switch is turned off. With `approvals` off, emailing a report and activating an automation cannot be done. `demo_data` is platform-level only. There is no UI to grant platform admin; set `users.is_platform_admin` in the database.
+- **Feature switches:** switching off `personal_ai_keys` does not remove keys users already saved (they are still used). Existing data sources keep working when `data_connections` or a `connector.*` switch is turned off. With `approvals` off, emailing a report and activating an automation cannot be done. `demo_data` is platform-level only. There is no UI to grant platform admin; set `users.is_platform_admin` in the database.
 
 ### Known gaps found in review and deliberately left open
 - **Proxy addresses:** client IPs come from the socket address. Behind a proxy not trusted via `--proxy-headers`, all users share one per-IP limit. The Docker image trusts forwarded headers from any address.
@@ -73,7 +75,7 @@ This page tracks the phased plan, what is implemented and verified, and what is 
 
 | Criterion | How it is met |
 |---|---|
-| No fabricated results | Numbers come from executed SQL or code-computed statistics. Unsupported numbers are flagged, invalid citations stripped, and the agent abstains without evidence |
+| No fabricated results | Numbers come from executed SQL or code-computed statistics. Unsupported numbers are flagged, estimated figures in visuals are labelled, invalid citations stripped, and the agent abstains without evidence |
 | Read-only analytical access | Policy gate + READ ONLY transaction + timeout + row limit; DELETE/UPDATE/DDL rejected (tested) |
 | Org isolation | Server-side org resolution, `org_id` scoping, 404 on foreign ids (tested) |
 | Credentials protected | Encrypted at rest, never returned, never in prompts or logs |

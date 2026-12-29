@@ -18,7 +18,9 @@
 | Exports | Audit CSV cells that begin with `=`, `+`, `-` or `@` are neutralised so spreadsheets don't run them |
 | Retries | Idempotency keys stop duplicate jobs, usage, plan changes and sends |
 | History tampering | The audit table is append-only (database trigger) with a per-org hash chain |
-| Cost control | Plan quotas, a monthly budget and a per-run model-call limit |
+| Cost control | Plan quotas, a monthly budget, a per-run model-call limit and 8,000 output tokens per model call |
+| Developer panel | Prompts and result rows are recorded only for people who may configure AI, shown only for their own answers, and deleted with the conversation |
+| Generated visuals | The model returns data for known block types, never code or markup. The server validates it, and figures the AI estimated are labelled |
 | Switching features off | Administrators can turn features off for the platform or a workspace ([chapter 8](08-admin-console-and-feature-switches.md)). Audit events are always recorded |
 
 ## Plans
@@ -26,7 +28,7 @@
 |---|---|---|---|
 | Price | $0 | $49/mo | $199/mo |
 | Members | 3 | 15 | 100 |
-| Data sources | 1 | 5 | 25 |
+| Data sources | 10 | 25 | 100 |
 | Storage | 50 MB | 2 GB | 20 GB |
 | AI requests/mo | 300 | 5,000 | 50,000 |
 | Reports | 10 | 200 | 2,000 |
@@ -63,6 +65,6 @@ No payment processor is connected, so plan changes are recorded as not charged.
 - **Model server addresses:** a personal Ollama address is checked when saved. A hostname that later resolves to a different address (DNS rebinding) is not caught.
 - **Editing a source:** Test connection on the edit form doesn't use the stored password. Retype it to test. Listing schemas and saving do use the stored one.
 - **Retention:** the workspace data-retention period can be changed (7 to 3650 days) but not cleared once set.
-- **Feature switches:** switching off `personal_ai_keys` doesn't remove keys users already saved, and `documents` off doesn't stop answers from using indexed documents. See [chapter 8](08-admin-console-and-feature-switches.md#caveats).
+- **Feature switches:** switching off `personal_ai_keys` doesn't remove keys users already saved. See [chapter 8](08-admin-console-and-feature-switches.md#caveats).
 
 The full status is in the [roadmap](../roadmap.md).

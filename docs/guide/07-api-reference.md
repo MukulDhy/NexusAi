@@ -41,7 +41,7 @@ All endpoints live under `/v1` (plus `/health` and `/ready`). The interactive Op
 | `POST /orgs` | Signed in | | Create a workspace (max 10 owned). `with_demo_data` adds the sample data when `demo_data` is on |
 | `POST /orgs/switch` | Member of target | | Change the active workspace |
 | `GET /org` | Member | | Current workspace: role, permissions, settings, effective `features`, AI availability |
-| `PATCH /org` | `org.manage` for name and retention (7-3650 days); `ai.configure` for web research and AI settings | | Update settings. The retention value cannot be cleared once set |
+| `PATCH /org` | `org.manage` for name and retention (7-3650 days); `ai.configure` for web research, suggested questions and AI settings | | Update settings. The retention value cannot be cleared once set |
 | `DELETE /org` | `org.manage` | | Schedule the workspace for deletion |
 | `GET /org/members` | `members.manage` | | List members |
 | `PATCH /org/members/{id}` | `members.manage` | | Change a role (owners can assign any role, admins only analyst or viewer) |
@@ -88,7 +88,7 @@ Details in [chapter 8](08-admin-console-and-feature-switches.md).
 | `GET /conversations/{id}` | `chat.use` | Messages |
 | `PATCH /conversations/{id}` | `chat.use` | Rename or change pinned sources |
 | `DELETE /conversations/{id}` | `chat.use` | Delete |
-| `POST /conversations/{id}/messages` | `chat.use` | Ask a question. Streams Server-Sent Events: `run`, `step`, `artifact`, `token`, `done` |
+| `POST /conversations/{id}/messages` | `chat.use` | Ask a question. Streams Server-Sent Events: `run`, `step`, `artifact` (`brief`, `sql`, `ui`), `token`, `trace` (developer panel only), `done` |
 | `POST /conversations/{id}/messages/{msg_id}/edit` | `chat.use` | Edit a question and re-run |
 | `POST /conversations/{id}/regenerate` | `chat.use` | Re-run the last question |
 | `POST /runs/{run_id}/cancel` | `chat.use` | Cancel a run |

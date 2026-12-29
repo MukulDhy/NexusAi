@@ -51,7 +51,7 @@ Without a key, search and dashboards still work, but there are no AI answers. Op
 1. Sign in, open the demo workspace, and ask: *"Why did Electronics revenue fall in Q3 2026?"*
 2. Run the tests:
 ```bash
-cd backend && uv run pytest -q                               # needs the db container; 136 passed, 3 skipped
+cd backend && uv run pytest -q                               # needs the db container; 367 passed, 3 skipped
 cd frontend && npm run typecheck && npm run build
 ```
 Tests use a deterministic fake model, so they need no key and no network. The 3 skipped tests are live-connector checks that run only when `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO` point at a real server.
@@ -66,7 +66,7 @@ Tests use a deterministic fake model, so they need no key and no network. The 3 
 7. Connect customer databases with a dedicated read-only login.
 8. Make at least one person a platform admin so they can use the platform feature switches: `UPDATE users SET is_platform_admin = true WHERE email = '...';` Decide which features to leave on ([chapter 8](08-admin-console-and-feature-switches.md)).
 9. If you run behind a reverse proxy, make sure the API sees real client addresses (the per-IP login limit depends on it), and don't expose port 8000 directly.
-10. Run migrations (`alembic upgrade head`) on every upgrade. There are five: initial schema, personal AI keys, evaluation runs per workspace, platform settings, and observability (request ids, job history, connection health checks).
+10. Run migrations (`alembic upgrade head`) on every upgrade. There are six: initial schema, personal AI keys, evaluation runs per workspace, platform settings, observability (request ids, job history, connection health checks), and the developer trace saved with each answer. In Docker the API container does this on start.
 
 ## Troubleshooting
 | Problem | Fix |

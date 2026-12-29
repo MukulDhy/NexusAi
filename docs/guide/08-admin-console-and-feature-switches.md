@@ -34,7 +34,7 @@ Reload the app and the **Platform features** tab appears in the Admin console, a
 On the **Platform features** tab, a row marked *Overridden (file: on/off)* differs from the config file. **Reset** removes the override so the file value applies again.
 
 ## The config file
-`backend/config/features.json` holds the platform defaults. JSON has no comments, so every key is explained here. All keys default to `true`. A missing key falls back to `true`.
+`backend/config/features.json` holds the platform defaults. JSON has no comments, so every key is explained here. The shipped file has every feature on. A missing key falls back to `true`, except `developer_panel`, which falls back to `false`.
 
 ```json
 {
@@ -63,7 +63,7 @@ On the **Platform features** tab, a row marked *Overridden (file: on/off)* diffe
 
 Rules:
 - Values must be `true` or `false`. Other types and unknown keys are ignored (unknown keys are logged as a warning).
-- If the file is missing or not valid JSON, every feature defaults to on and a warning is logged.
+- If the file is missing or not valid JSON, every feature except `developer_panel` defaults to on. An unreadable file also logs a warning.
 - The file is re-read when it changes. No restart is needed.
 - Set `NEXUS_FEATURES_FILE` to use a file at another path.
 - A value saved in the Admin console (stored in the `platform_settings` table) takes precedence over the file until you reset it.
@@ -74,9 +74,9 @@ Rules:
 | Key | Label | What it controls |
 |---|---|---|
 | `chat` | Ask your data | Everything under `/v1/conversations`, run cancel, message feedback, the manual query runner (`POST /v1/connections/{id}/query`), the Ask page and the chat shortcuts on Home |
-| `documents` | Documents | Upload, list, view, download, replace, retry and delete (`/v1/documents`), the Documents page, and the "Upload policies" wizard step. Already-indexed documents are still searched by chat |
+| `documents` | Documents | Upload, list, view, download, replace, retry and delete (`/v1/documents`), the Documents page, the "Upload documents" wizard step, and the use of documents in answers |
 | `research` | Web research | Web search inside answers and the Research page. It also needs a search provider on the server and the workspace toggle in Settings → AI & research |
-| `dashboards` | Dashboards | `/v1/dashboards` (create, widgets, refresh, generate) and the Dashboards pages |
+| `dashboards` | Dashboards | `/v1/dashboards` (create, widgets, refresh, generate), the Dashboards pages and **Save to dashboard** in chat |
 | `reports` | Reports | `/v1/reports` (create, regenerate, send) and the Reports pages. Report generation jobs also check it |
 | `exports` | Exports | Download endpoints only: chat answer export, dashboard export (JSON, CSV), report export (MD, HTML, DOCX) and audit CSV export |
 | `automations` | Automations | `/v1/automations` and the Automations page. Scheduled runs are skipped while it is off |
@@ -98,7 +98,7 @@ Rules:
 - **Approvals off makes two actions unusable.** Emailing a report and activating an automation both create an approval first. With `approvals` off, they return `feature_disabled`. Scheduled and manual-run automations that are already active keep running.
 - **`personal_ai_keys` off does not remove saved keys.** It hides the screen and blocks the key endpoints, but a key a user already saved is still used for their requests. To stop that, the user must delete the key.
 - **`demo_data` is platform-level.** A workspace override has no effect. A workspace is created before it has any overrides.
-- **`documents` off does not hide indexed content** from answers. It blocks managing documents. To stop answers from using documents, remove them.
+- **`documents` off also stops answers from using documents.** The indexed files are kept and are used again when it is switched back on.
 - **`developer_panel` stores more data.** While it is on, each question an owner or admin asks saves its prompts, SQL, up to 20 rows per query and log lines with the answer. They are deleted with the conversation. Switching it off stops recording and hides existing traces but does not delete them.
 - **`data_connections` / `connector.*` off blocks new sources only.** Sources that exist keep working.
 - **`research` also depends on setup.** Enabling it does not turn web research on by itself.

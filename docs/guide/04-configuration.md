@@ -16,6 +16,8 @@ Besides these, two switches are read outside the settings class:
 |---|---|---|
 | `NEXUS_ENV` | `development` | `development`, `test` or `production` |
 | `NEXUS_DATABASE_URL` | `postgresql+psycopg://nexus:nexus_dev_password@localhost:55432/nexus` | App database |
+| `NEXUS_AUTO_LOCAL_DB` | `true` | Development only: if the database can't be reached at startup, run a private local PostgreSQL instead |
+| `NEXUS_LOCAL_DB_PORT` | `55433` | Port of that private database (127.0.0.1 only, no password) |
 | `NEXUS_SECRET_KEY` | dev-only value | 32+ characters. Derives the key that encrypts data-source passwords and personal AI keys. **Required in production.** Keep it stable |
 | `NEXUS_PUBLIC_APP_URL` | `http://localhost:5173` | Used in email links |
 | `NEXUS_CORS_ORIGINS` | `["http://localhost:5173","http://127.0.0.1:5173"]` | Allowed browser origins |

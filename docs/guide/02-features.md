@@ -6,10 +6,15 @@
 - **Every query is checked before it runs, on every database**: cancelled or failed records counted as sales, joins that contradict the foreign keys, joins that count rows twice, products split into variants or merged by name, and a last day that is cut off. The model has to correct what is found. Join checks need foreign keys in the database, so they do not apply to MongoDB.
 - Totals and time spans are calculated by the system, not by the model, and the filters named in an answer are read from the query itself.
 - Citations are checked. References to evidence that doesn't exist are removed, and numbers that don't appear in any evidence are flagged.
+- It shows how it read your question (goal, metric, period, filters). If you gave no period and time matters, it uses this year to date and says so. **Adjust** changes the period, split or filters.
+- **Visuals on request:** charts, flowcharts and other diagrams, tables, timelines, checklists and forms. Charts of your data use the real query rows; figures the AI estimated are labelled.
+- **Save to dashboard** under a chart or query result turns it into a dashboard widget.
+- Questions that build on each other ("find the weakest region, then list its products") run in order, and the second uses the real result of the first.
+- General requests (explanations, writing, a diagram of a process) are answered too, without using company data.
 - Statistics (summary, trend, anomaly detection, linear forecast with an 80% interval) are computed by code, not by the model.
 - Follow-up questions keep context. You can pin specific sources, edit a question, regenerate, or cancel a run.
 - Suggested questions (off by default): admins can switch them on in Settings → AI & research. They use one extra AI call per answer.
-- If a question needs data you haven't added, it tells you what to add. Read-only questions are never refused as "out of scope"; only destructive or secret-seeking requests are refused.
+- If a question needs data you haven't added, it names what is missing instead of answering something else. If only part is missing, it answers the rest. Read-only questions are never refused as "out of scope"; only destructive or secret-seeking requests are refused.
 - Destructive or secret-seeking requests (delete, drop, passwords, API keys) are refused.
 
 ## Connect data sources
@@ -28,9 +33,11 @@
 
 ## Web research (optional)
 - Uses Tavily, Brave or SearXNG, and must be switched on per workspace.
+- If you choose web research as the only source, the first question always searches the web instead of answering from the AI's general knowledge.
 - Only a short search query leaves your system. Fetched pages are treated as untrusted data and SSRF-protected.
 
 ## Dashboards
+- Save any query result or data chart from a chat answer to a dashboard.
 - Build dashboards from validated SQL widgets (KPI cards, line, area, bar, pie, scatter, funnel, heatmap, histogram).
 - A date range filter applies across widgets. Widgets can be moved and resized on a 12-column grid.
 - "Generate" lets the AI propose widgets and keeps only those whose SQL runs.
@@ -52,6 +59,10 @@
 - Platform admins and workspace owners/admins choose which features are active. Switched-off features disappear from the app and return `feature_disabled` from the API.
 - Two levels: **platform** (a config file plus overrides in the console, applies to every workspace) and **workspace**. A feature is active only when both allow it.
 - 20 switches cover chat, documents, web research, dashboards, reports, exports, automations, approvals, evaluations, data connections (and each database engine), demo data, audit log viewer, team invitations, billing, developer panel and personal AI keys. See [chapter 8](08-admin-console-and-feature-switches.md).
+
+## Developer panel
+- Owners and admins press **Developer** in the top bar to see what happened behind their own answers: prompts, model replies, SQL, result rows, timings, API calls and log lines.
+- It stores more data with each answer while it is on. See the caveats in [chapter 8](08-admin-console-and-feature-switches.md#caveats).
 
 ## Personal AI keys
 - Each user adds Claude, OpenAI, Gemini, Groq, OpenRouter or Ollama keys under **Settings → AI keys**.
