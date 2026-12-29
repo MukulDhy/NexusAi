@@ -8,8 +8,6 @@ import uuid
 os.environ["NEXUS_ENV"] = "test"
 os.environ.setdefault("NEXUS_DATABASE_URL", "postgresql+psycopg://nexus:nexus_dev_password@localhost:55432/nexus_test")
 os.environ["NEXUS_STORAGE_DIR"] = tempfile.mkdtemp(prefix="nexus-test-")
-# The shipped features.json has some modules off; the suite covers every module, so it runs with everything on.
-os.environ["NEXUS_FEATURES_FILE"] = os.path.join(os.path.dirname(__file__), "..", "config", "features.full.json")
 os.environ["NEXUS_RATE_LIMIT_PER_MINUTE"] = "100000"
 os.environ["NEXUS_AUTH_RATE_LIMIT_PER_MINUTE"] = "100000"
 for k in ("NEXUS_ANTHROPIC_API_KEY", "NEXUS_OPENAI_API_KEY", "NEXUS_COMPAT_BASE_URL", "NEXUS_SEARCH_PROVIDER"):
@@ -120,8 +118,8 @@ def owner_with_org(new_user):
     return make
 
 
-def drain_jobs(max_jobs=100):
-    """Run queued background jobs synchronously."""
+def drain_jobs(max_jobs=2000):
+    """Run queued background jobs synchronously, including those left by earlier tests. The limit only stops endless loops."""
     import app.services.handlers  # noqa: F401
     from app.services.jobs import run_one
 

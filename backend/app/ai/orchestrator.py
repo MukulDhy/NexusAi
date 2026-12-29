@@ -151,6 +151,20 @@ def keep_plain_year(plan: "Plan", question: str, said_before: str = "") -> None:
         plan.brief.assumptions = [a for a in plan.brief.assumptions if not _SPLIT_YEAR.search(a) and not _OTHER_YEAR.search(a)]
 
 
+# Only said when web research is on: without it, the planner rightly treats these as "general" or "missing".
+WEB_AVAILABLE = ('Web research: available. Current or outside facts (market trends, competitors, benchmarks, news, prices) come from it: plan a '
+                 '"web" task for them, with intent "research", or "mixed" together with company data. Do not answer them as "general" and do '
+                 'not list them as "missing".')
+
+
+def search_the_web(plan: "Plan", question: str) -> None:
+    """The user opened a conversation with web research as its only source, so an answer from the model's memory is not what they asked for."""
+    if any(t.tool == "web" for t in plan.tasks) or plan.intent in ("chitchat", "clarify", "out_of_scope") or (plan.intent == "general" and plan.visual):
+        return
+    plan.intent, plan.coverage, plan.missing = "research", "full", []
+    plan.tasks = [PlanTask(tool="web", question=question.strip()[:300])]
+
+
 class Grade(BaseModel):
     relevant_ids: list[str] = Field(default_factory=list)
 
@@ -412,7 +426,7 @@ class Orchestrator:
         titles = "; ".join(self.scope.document_titles)
         tools.append(f"Documents: available{f' ({titles})' if titles else ''}" if self.scope.docs_enabled and self.scope.has_documents
                      else "Documents: none available")
-        tools.append("Web research: available" if self.scope.web_enabled else "Web research: NOT available (do not plan web tasks)")
+        tools.append(WEB_AVAILABLE if self.scope.web_enabled else "Web research: NOT available (do not plan web tasks)")
         if not self.scope.suggestions:
             tools.append('Suggested questions: switched OFF (always leave "alternatives" empty)')
         convo = "\n".join(f"{m['role']}: {m['content'][:600]}{m.get('note', '')}" for m in history[-6:])
@@ -424,6 +438,8 @@ class Orchestrator:
         drop_filler(plan, question)
         # Only what the user wrote counts: an earlier answer may itself have used the wrong year.
         keep_plain_year(plan, question, "\n".join(m["content"] for m in history if m["role"] == "user"))
+        if self.scope.web_enabled and self.scope.pinned_sources == ["web"] and not history:
+            search_the_web(plan, question)
         if self.scope.connections and (plan.data_dates or _DATA_DATES.search(question)) and plan.intent != "out_of_scope":
             self._plan_data_dates(plan)
         return plan

@@ -51,7 +51,7 @@
 ## Admin console and feature switches
 - Platform admins and workspace owners/admins choose which features are active. Switched-off features disappear from the app and return `feature_disabled` from the API.
 - Two levels: **platform** (a config file plus overrides in the console, applies to every workspace) and **workspace**. A feature is active only when both allow it.
-- 19 switches cover chat, documents, web research, dashboards, reports, exports, automations, approvals, evaluations, data connections (and each database engine), demo data, audit log viewer, team invitations, billing and personal AI keys. See [chapter 8](08-admin-console-and-feature-switches.md).
+- 20 switches cover chat, documents, web research, dashboards, reports, exports, automations, approvals, evaluations, data connections (and each database engine), demo data, audit log viewer, team invitations, billing, developer panel and personal AI keys. See [chapter 8](08-admin-console-and-feature-switches.md).
 
 ## Personal AI keys
 - Each user adds Claude, OpenAI, Gemini, Groq, OpenRouter or Ollama keys under **Settings → AI keys**.

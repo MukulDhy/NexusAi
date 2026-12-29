@@ -92,20 +92,28 @@ def test_diagram_source_is_restricted():
     assert genui.clean_mermaid('%%{init: {"securityLevel":"loose"}}%%\nmindmap\n  root') == "mindmap\n  root"
 
 
-def test_shipped_configuration_has_chat_databases_and_documents(owner_with_org, monkeypatch):
+def test_shipped_configuration_has_every_module_on(owner_with_org):
     shipped = json.loads((BACKEND_DIR / "config" / "features.json").read_text())
-    assert set(shipped) == set(REGISTRY)
-    assert {k for k, on in shipped.items() if on} == {
-        "chat", "documents", "data_connections", "connector.postgres", "connector.mysql", "connector.mssql",
-        "connector.mongodb", "developer_panel", "personal_ai_keys", "demo_data", "exports"}
+    assert set(shipped) == set(REGISTRY) and all(shipped.values())
     api = owner_with_org(demo=True)
-    monkeypatch.setenv("NEXUS_FEATURES_FILE", str(BACKEND_DIR / "config" / "features.json"))
-    for url in ("/v1/dashboards", "/v1/reports", "/v1/automations", "/v1/approvals", "/v1/audit"):
-        assert api.get(url, 403).json()["code"] == "feature_disabled"
-    api.get("/v1/documents")
+    for url in ("/v1/dashboards", "/v1/reports", "/v1/automations", "/v1/approvals", "/v1/audit", "/v1/billing", "/v1/documents"):
+        api.get(url)
     assert len(api.get("/v1/connections/kinds").json()) == 4
+    assert api.get("/v1/org").json()["features"]["developer_panel"] is True
+
+
+def test_generated_chart_can_be_saved_to_a_dashboard_as_it_was_drawn(owner_with_org):
+    api = owner_with_org(demo=True)
     done, _ = _ask(api, _conv(api), "Show products per category as a pie chart")
-    assert done["payload"]["ui"][0]["spec"]["type"] == "pie"
+    p = done["payload"]
+    [chart] = p["ui"]
+    assert p["sql"][0]["chart"]["type"] == "bar"  # what the query alone would be drawn as
+    dash = api.post("/v1/dashboards", 201, json={"name": "Products"}).json()
+    w = api.post(f"/v1/dashboards/{dash['id']}/widgets", 201, json={
+        "title": chart["title"], "message_id": done["message_id"], "sql_id": chart["source"], "chart_type": chart["spec"]["type"]}).json()
+    assert w["chart"]["type"] == "pie" and w["result"]["rows"] == p["sql"][0]["rows"]
+    again = api.post(f"/v1/dashboards/{dash['id']}/refresh").json()["widgets"][0]
+    assert again["chart"]["type"] == "pie" and not again["result"].get("error")
 
 
 def test_json_extraction_survives_fences_inside_strings():

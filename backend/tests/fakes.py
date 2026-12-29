@@ -101,6 +101,8 @@ class RuleProvider:
 
     def _plan(self, user):
         msg = user.split("Latest user message:")[-1].strip().lower()
+        if "market trend" in msg:  # a real planner may call this general knowledge even when it could search the web
+            return {"intent": "general", "tasks": []}
         if re.search(r"flowchart|\brent\b", msg):
             return {"intent": "general", "tasks": [], "visual": True}
         conn = re.search(r"id=([0-9a-f-]{36})", user)

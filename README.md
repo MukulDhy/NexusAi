@@ -1,13 +1,12 @@
 # NexusAI
 
-> **What is switched on in this branch:** home, database connections with schema selection, documents, chat and your AI key. Dashboards, reports, automations, research, approvals, team, billing and audit pages are off in [backend/config/features.json](backend/config/features.json); set one to `true` and its page and menu entry come back.
+> **What is in this branch:** everything. All modules are on in [backend/config/features.json](backend/config/features.json): chat, databases, documents, web research, dashboards, reports, automations, approvals, evaluations, team, billing, audit log and the developer panel. Set one to `false` to switch it off. The chat works like this:
 >
 > - **Understanding the question:** before querying, the planner reads the permitted tables, metrics and document titles and returns a brief ([backend/app/ai/brief.py](backend/app/ai/brief.py)). If time matters and no period was given, the answer covers 1 January to today and says so. **Adjust** under the brief changes the period, split or filters.
 > - **Missing data:** the planner lists what no source holds. If the main fact is missing, the server runs no query and names the gap (plus related questions, if suggested questions are switched on). If only part is missing, that part is stated and the rest is answered.
 > - **Questions that build on each other:** a task that needs another task's answer waits for it and gets the real result. Independent tasks still run at the same time. If the needed answer is missing, the dependent task is skipped and says why.
-> - **Generated UI:** charts, diagrams, tables, timelines, checklists and input forms are drawn under the answer. The model returns data for known blocks ([backend/app/ai/genui.py](backend/app/ai/genui.py)), the server validates it, and [GenUI.tsx](frontend/src/components/GenUI.tsx) renders it. Charts of database results use the executed rows; figures the AI estimated are labelled.
->
-> The rest of this README describes the full product.
+> - **Generated UI:** charts, diagrams, tables, timelines, checklists and input forms are drawn under the answer. The model returns data for known blocks ([backend/app/ai/genui.py](backend/app/ai/genui.py)), the server validates it, and [GenUI.tsx](frontend/src/components/GenUI.tsx) renders it. Charts of database results use the executed rows; figures the AI estimated are labelled. A chart drawn from a query can be saved to a dashboard, where it can be refreshed.
+> - **Developer panel:** owners and admins see the prompts, SQL, results and log lines behind each answer (**Developer** in the top bar).
 
 NexusAI is a multi-tenant business-intelligence assistant. It connects to PostgreSQL, MySQL/MariaDB, SQL Server and MongoDB databases and to business documents, answers questions with an auditable multi-step agent, and shows the SQL, sources and assumptions behind every number. You can turn answers into dashboards, reports and scheduled automations. Admin controls cover roles, approvals, quotas, a tamper-evident audit log and an **admin console** where administrators switch features on and off for the platform or a workspace. A **Monitoring** page shows quality, latency, cost, failures and system health, with run traces, request-id lookup, health checks and a debug bundle you can copy into a ticket. The app opens in dark mode by default.
 
@@ -66,7 +65,7 @@ NEXUS_ANTHROPIC_API_KEY=...      # smart: claude-opus-5-5, fast: claude-haiku-5-
 Web research also needs `NEXUS_SEARCH_PROVIDER` (tavily, brave or searxng) and its key, plus the **Settings → AI & research** toggle in each workspace.
 
 ### Feature switches
-Every major feature (chat, documents, web research, dashboards, reports, exports, automations, approvals, evaluations, each database engine, demo data, audit viewer, invitations, billing, personal AI keys) can be switched off. Platform defaults are in [backend/config/features.json](backend/config/features.json) (override the path with `NEXUS_FEATURES_FILE`). Platform admins and workspace owners/admins change them in the **Admin console** (`/app/admin-console`). A feature is active only when both the platform and the workspace allow it. To make yourself a platform admin:
+Every major feature (chat, documents, web research, dashboards, reports, exports, automations, approvals, evaluations, each database engine, demo data, audit viewer, invitations, billing, developer panel, personal AI keys) can be switched off. Platform defaults are in [backend/config/features.json](backend/config/features.json) (override the path with `NEXUS_FEATURES_FILE`). Platform admins and workspace owners/admins change them in the **Admin console** (`/app/admin-console`). A feature is active only when both the platform and the workspace allow it. To make yourself a platform admin:
 
 ```sql
 UPDATE users SET is_platform_admin = true WHERE email = 'you@example.com';

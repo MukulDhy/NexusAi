@@ -118,7 +118,7 @@ Creating an approval requires the `approvals` feature to be on.
 - **Automations** (scheduled report, metric alert) use cron with a minimum interval of 1 hour. Each occurrence is enqueued once by idempotency key. Recipients must still be members at send time. The interval check inspects many consecutive occurrences, so patterns such as `*/30 9 * * *` are rejected. Runs are skipped if the workspace is deleted or the `automations` feature is off.
 
 ### 4.7 Feature switches
-`app/features.py` holds a registry of 19 features (key, label, description, group, optional parent). State comes from two layers:
+`app/features.py` holds a registry of 20 features (key, label, description, group, optional parent). State comes from two layers:
 
 - **Platform:** `backend/config/features.json` (or `NEXUS_FEATURES_FILE`), re-read when its modification time changes, overridden per key by the `platform_settings` row. A missing or invalid file means registry defaults (all on).
 - **Workspace:** `organizations.settings["features"]`, editable by roles with `features.manage` (owner, admin).

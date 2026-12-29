@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { fmtNumber } from "../lib/api";
 import { ChartView, DataTable } from "./Chart";
 import { Diagram } from "./Diagram";
+import { SaveToDashboard } from "./SaveToDashboard";
 import { Button, Input, Select, Textarea } from "./ui";
 
 const TONE_TEXT: Record<string, string> = { good: "text-emerald-600", bad: "text-red-600", warn: "text-amber-600", neutral: "text-slate-900" };
@@ -154,7 +155,12 @@ export function GenUI({ blocks, messageId, onSubmit }: { blocks: any[]; messageI
             {b.title && <h3 className="mb-2 text-sm font-semibold text-slate-900">{b.title}</h3>}
             {content}
             {b.note && <p className="mt-2 text-xs text-slate-500">{b.note}</p>}
-            {b.origin === "query" && <p className="mt-2 text-xs text-slate-500">Values come directly from query {b.source}.</p>}
+            {b.origin === "query" && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-slate-500">Values come directly from query {b.source}.</p>
+                {messageId && <SaveToDashboard messageId={messageId} sqlId={b.source} defaultTitle={b.title || "Chart"} chartType={b.spec?.type} />}
+              </div>
+            )}
             {b.origin === "ai" && <p className="mt-2 text-xs text-amber-700">Includes figures the AI calculated or estimated. Check them before relying on them.</p>}
           </section>
         );
