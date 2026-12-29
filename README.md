@@ -122,6 +122,8 @@ uv export --locked --no-hashes --no-dev --no-emit-project -o requirements.txt   
 
 ## Deployment notes
 
+To put NexusAI on a public Linux server with HTTPS, run `sudo ./deploy/install.sh your-domain.com` on it. See [Going live](docs/guide/11-going-live.md). For your own setup:
+
 - Set `NEXUS_ENV=production`, a strong `NEXUS_SECRET_KEY`, and `NEXUS_COOKIE_SECURE=true`. Serve over HTTPS. The API refuses to start in production without these.
 - Run migrations (`alembic upgrade head`, six so far) on every upgrade.
 - Run the API with `NEXUS_RUN_WORKER_IN_PROCESS=false` and one or more `python -m app.worker` processes. The queue uses `SKIP LOCKED`, so workers scale horizontally.
@@ -135,6 +137,7 @@ uv export --locked --no-hashes --no-dev --no-emit-project -o requirements.txt   
 - [docs/guide/](docs/guide/README.md): full guide: what NexusAI does, setup, configuration (every setting), user guide, security and limits, API reference, admin console and feature switches
 - [docs/guide/09-connecting-databases.md](docs/guide/09-connecting-databases.md): connect local and online PostgreSQL, MySQL, SQL Server and MongoDB, with a connection string cheat sheet
 - [docs/guide/10-monitoring-and-troubleshooting.md](docs/guide/10-monitoring-and-troubleshooting.md): metrics, run traces, health checks, audit, debugging failures, Prometheus and log caveats
+- [docs/guide/11-going-live.md](docs/guide/11-going-live.md): put it on a public server with HTTPS, update it, back it up
 - [docs/architecture.md](docs/architecture.md): architecture, components, data model, request flows, security model
 - [docs/roadmap.md](docs/roadmap.md): phased plan, acceptance status, known limitations and deferred work
 - [docs/decisions/](docs/decisions/): architecture decision records

@@ -1,0 +1,7 @@
+# Caddy gets and renews the HTTPS certificate for the domain by itself and redirects http to https.
+{$NEXUS_DOMAIN} {
+	# API responses are left alone so chat answers stream without delay.
+	@pages not path /v1/*
+	encode @pages zstd gzip
+	reverse_proxy web:80
+}

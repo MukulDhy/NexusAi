@@ -1,0 +1,108 @@
+# NexusAI on a public server: HTTPS on ports 80/443, nothing else exposed.
+#   sudo ./deploy/install.sh your-domain.com        installs, and later updates, everything
+# Settings and generated passwords live in .env.production (never committed). Guide: docs/guide/11-going-live.md
+name: nexusai-live
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-app-env: &app-env
+  NEXUS_ENV: production
+  NEXUS_DATABASE_URL: postgresql+psycopg://nexus:${POSTGRES_PASSWORD:?run deploy/install.sh first}@db:5432/nexus
+  NEXUS_DEMO_DATABASE_HOST: db
+  NEXUS_DEMO_DATABASE_PORT: "5432"
+  NEXUS_DEMO_ADMIN_PASSWORD: ${POSTGRES_PASSWORD}
+  NEXUS_RUN_WORKER_IN_PROCESS: "false"
+  NEXUS_COOKIE_SECURE: "true"
+  NEXUS_PUBLIC_APP_URL: https://${NEXUS_DOMAIN:?run deploy/install.sh first}
+  NEXUS_CORS_ORIGINS: '["https://${NEXUS_DOMAIN}"]'
+
+services:
+  db:
+    <<: *service
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: nexus
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U nexus -d nexus"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 60s
+
+  api:
+    <<: *service
+    build: ./backend
+    image: nexusai-live-backend
+    env_file: [.env.production]
+    environment:
+      <<: *app-env
+      NEXUS_MIGRATE_ON_START: "true"
+    depends_on:
+      db: { condition: service_healthy }
+    volumes: ["storage:/app/storage"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 120s
+
+  worker:
+    <<: *service
+    image: nexusai-live-backend
+    pull_policy: never  # built by the api service
+    command: ["python", "-m", "app.worker"]
+    env_file: [.env.production]
+    environment: *app-env
+    depends_on:
+      api: { condition: service_healthy }  # the API container applies migrations first
+    volumes: ["storage:/app/storage"]
+
+  web:
+    <<: *service
+    build: ./frontend
+    depends_on:
+      api: { condition: service_healthy, restart: true }  # nginx looks up the API's address only when it starts
+
+  caddy:
+    <<: *service
+    image: caddy:2-alpine
+    environment:
+      NEXUS_DOMAIN: ${NEXUS_DOMAIN}
+    depends_on: [web]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data  # HTTPS certificates
+      - caddy_config:/config
+
+  # One database dump and one archive of uploaded files a day in ./backups, kept for 7 days.
+  backup:
+    <<: *service
+    image: pgvector/pgvector:pg16
+    entrypoint: ["bash", "/backup.sh", "--daily"]
+    environment:
+      PGHOST: db
+      PGUSER: nexus
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      api: { condition: service_healthy }
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - storage:/storage:ro
+
+volumes:
+  pgdata:
+  storage:
+  caddy_data:
+  caddy_config:

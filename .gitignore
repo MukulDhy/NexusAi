@@ -10,3 +10,4 @@ backend/storage/
 .env.*
 !.env.example
 *.tsbuildinfo
+backups/

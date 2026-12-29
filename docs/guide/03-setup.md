@@ -57,6 +57,8 @@ cd frontend && npm run typecheck && npm run build
 Tests use a deterministic fake model, so they need no key and no network. The 3 skipped tests are live-connector checks that run only when `NEXUS_LIVE_MYSQL`, `NEXUS_LIVE_MSSQL` and `NEXUS_LIVE_MONGO` point at a real server.
 
 ## Production
+The quickest way is the install script: see [chapter 11, Going live](11-going-live.md). It takes care of steps 1, 2, 3, 9 and 10 and makes daily backups on the server. If you set things up yourself:
+
 1. Set `NEXUS_ENV=production`, a strong `NEXUS_SECRET_KEY` (32+ chars), and `NEXUS_COOKIE_SECURE=true`. Serve over HTTPS. The API refuses to start in production without these.
 2. Set `NEXUS_RUN_WORKER_IN_PROCESS=false` and run one or more `python -m app.worker` processes. Workers scale horizontally.
 3. Set `NEXUS_PUBLIC_APP_URL` and `NEXUS_CORS_ORIGINS` to your real address.
